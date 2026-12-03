@@ -1,0 +1,131 @@
+
+"use client";
+
+import Link from "next/link";
+import { useState } from "react";
+import { Heart, Mail, Lock, Eye, EyeOff, ArrowRight } from "lucide-react";
+
+export default function SignInPage() {
+  const [showPassword, setShowPassword] = useState(false);
+
+  return (
+    <main className="flex min-h-screen items-center justify-center bg-rose-50 px-4 py-12">
+      <div className="grid w-full max-w-5xl overflow-hidden rounded-3xl bg-white shadow-xl md:grid-cols-2">
+
+        {/* Left Side */}
+        <div className="relative hidden min-h-[600px] flex-col justify-between overflow-hidden bg-gradient-to-br from-rose-500 to-pink-800 p-12 text-white md:flex">
+          <div className="absolute -right-20 -top-20 h-72 w-72 rounded-full bg-white/10" />
+          <div className="absolute -bottom-20 -left-20 h-72 w-72 rounded-full bg-white/10" />
+
+          <Link href="/" className="relative z-10 flex items-center gap-2 text-2xl font-bold">
+            <Heart className="fill-white" />
+            WedPlan
+          </Link>
+
+          <div className="relative z-10">
+            <p className="mb-4 text-sm font-semibold uppercase tracking-[0.3em] text-rose-100">
+              Welcome Back
+            </p>
+            <h1 className="mb-5 text-4xl font-bold leading-tight">
+              Your Dream Wedding Starts Here.
+            </h1>
+            <p className="text-lg leading-8 text-rose-100">
+              Sign in to discover trusted wedding vendors and continue
+              planning your perfect celebration.
+            </p>
+          </div>
+
+          <p className="relative z-10 text-sm text-rose-100">
+            Making every wedding moment unforgettable.
+          </p>
+        </div>
+
+        {/* Right Side */}
+        <div className="flex items-center justify-center p-7 sm:p-12">
+          <div className="w-full max-w-md">
+
+            <Link href="/" className="mb-10 flex items-center gap-2 text-xl font-bold text-rose-600 md:hidden">
+              <Heart className="fill-rose-600" />
+              WedPlan
+            </Link>
+
+            <div className="mb-8">
+              <p className="mb-2 text-sm font-semibold uppercase tracking-widest text-rose-500">
+                Welcome Back
+              </p>
+              <h2 className="text-3xl font-bold text-gray-900">
+                Sign In
+              </h2>
+              <p className="mt-2 text-gray-500">
+                Enter your account details to continue.
+              </p>
+            </div>
+
+            <form className="space-y-5">
+              <div>
+                <label htmlFor="email" className="mb-2 block text-sm font-medium text-gray-700">
+                  Email Address
+                </label>
+                <div className="relative">
+                  <Mail className="absolute left-4 top-1/2 -translate-y-1/2 text-gray-400" size={19} />
+                  <input
+                    id="email"
+                    type="email"
+                    placeholder="you@example.com"
+                    required
+                    className="w-full rounded-xl border border-gray-200 py-3.5 pl-12 pr-4 outline-none transition focus:border-rose-400 focus:ring-2 focus:ring-rose-100"
+                  />
+                </div>
+              </div>
+
+              <div>
+                <div className="mb-2 flex items-center justify-between">
+                  <label htmlFor="password" className="text-sm font-medium text-gray-700">
+                    Password
+                  </label>
+                  <Link href="/forgot-password" className="text-sm font-medium text-rose-600 hover:text-rose-700">
+                    Forgot password?
+                  </Link>
+                </div>
+
+                <div className="relative">
+                  <Lock className="absolute left-4 top-1/2 -translate-y-1/2 text-gray-400" size={19} />
+                  <input
+                    id="password"
+                    type={showPassword ? "text" : "password"}
+                    placeholder="Enter your password"
+                    required
+                    className="w-full rounded-xl border border-gray-200 py-3.5 pl-12 pr-12 outline-none transition focus:border-rose-400 focus:ring-2 focus:ring-rose-100"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setShowPassword(!showPassword)}
+                    aria-label={showPassword ? "Hide password" : "Show password"}
+                    className="absolute right-4 top-1/2 -translate-y-1/2 text-gray-400 hover:text-rose-600"
+                  >
+                    {showPassword ? <EyeOff size={19} /> : <Eye size={19} />}
+                  </button>
+                </div>
+              </div>
+
+              <button
+                type="submit"
+                className="flex w-full items-center justify-center gap-2 rounded-xl bg-rose-600 py-3.5 font-semibold text-white transition hover:bg-rose-700"
+              >
+                Sign In <ArrowRight size={19} />
+              </button>
+            </form>
+
+            <p className="mt-8 text-center text-sm text-gray-500">
+              Don't have an account?{" "}
+              <Link href="/sign-up" className="font-semibold text-rose-600 hover:underline">
+                Create Account
+              </Link>
+            </p>
+
+          </div>
+        </div>
+      </div>
+    </main>
+  );
+}
