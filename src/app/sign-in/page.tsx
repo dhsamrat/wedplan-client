@@ -3,16 +3,60 @@
 
 import Link from "next/link";
 import { useState } from "react";
-import { Heart, Mail, Lock, Eye, EyeOff, ArrowRight } from "lucide-react";
+import { useRouter } from "next/navigation";
+import {
+  Heart,
+  Mail,
+  Lock,
+  Eye,
+  EyeOff,
+  ArrowRight,
+} from "lucide-react";
+import { authClient } from "@/lib/auth-client";
 
 export default function SignInPage() {
+  const router = useRouter();
+
   const [showPassword, setShowPassword] = useState(false);
+  const [email, setEmail] = useState("");
+  const [password, setPassword] = useState("");
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState("");
+
+  const handleSignIn = async (e: React.FormEvent<HTMLFormElement>) => {
+    e.preventDefault();
+
+    setLoading(true);
+    setError("");
+
+    try {
+      const result = await authClient.signIn.email({
+        email,
+        password,
+      });
+
+      if (result.error) {
+        setError(result.error.message || "Invalid email or password.");
+        return;
+      }
+
+      router.push("/");
+      router.refresh();
+    } catch (err) {
+      console.error("Sign in error:", err);
+      setError(
+        err instanceof Error
+          ? err.message
+          : "Something went wrong. Please try again."
+      );
+    } finally {
+      setLoading(false);
+    }
+  };
 
   return (
     <main className="flex min-h-screen items-center justify-center bg-rose-50 px-4 py-12">
       <div className="grid w-full max-w-5xl overflow-hidden rounded-3xl bg-white shadow-xl md:grid-cols-2">
-
-        {/* Left Side */}
         <div className="relative hidden min-h-[600px] flex-col justify-between overflow-hidden bg-gradient-to-br from-rose-500 to-pink-800 p-12 text-white md:flex">
           <div className="absolute -right-20 -top-20 h-72 w-72 rounded-full bg-white/10" />
           <div className="absolute -bottom-20 -left-20 h-72 w-72 rounded-full bg-white/10" />
@@ -40,10 +84,8 @@ export default function SignInPage() {
           </p>
         </div>
 
-        {/* Right Side */}
         <div className="flex items-center justify-center p-7 sm:p-12">
           <div className="w-full max-w-md">
-
             <Link href="/" className="mb-10 flex items-center gap-2 text-xl font-bold text-rose-600 md:hidden">
               <Heart className="fill-rose-600" />
               WedPlan
@@ -61,18 +103,23 @@ export default function SignInPage() {
               </p>
             </div>
 
-            <form className="space-y-5">
+            <form onSubmit={handleSignIn} className="space-y-5">
               <div>
                 <label htmlFor="email" className="mb-2 block text-sm font-medium text-gray-700">
                   Email Address
                 </label>
+
                 <div className="relative">
                   <Mail className="absolute left-4 top-1/2 -translate-y-1/2 text-gray-400" size={19} />
+
                   <input
                     id="email"
                     type="email"
+                    value={email}
+                    onChange={(e) => setEmail(e.target.value)}
                     placeholder="you@example.com"
                     required
+                    autoComplete="email"
                     className="w-full rounded-xl border border-gray-200 py-3.5 pl-12 pr-4 outline-none transition focus:border-rose-400 focus:ring-2 focus:ring-rose-100"
                   />
                 </div>
@@ -83,6 +130,7 @@ export default function SignInPage() {
                   <label htmlFor="password" className="text-sm font-medium text-gray-700">
                     Password
                   </label>
+
                   <Link href="/forgot-password" className="text-sm font-medium text-rose-600 hover:text-rose-700">
                     Forgot password?
                   </Link>
@@ -90,13 +138,18 @@ export default function SignInPage() {
 
                 <div className="relative">
                   <Lock className="absolute left-4 top-1/2 -translate-y-1/2 text-gray-400" size={19} />
+
                   <input
                     id="password"
                     type={showPassword ? "text" : "password"}
+                    value={password}
+                    onChange={(e) => setPassword(e.target.value)}
                     placeholder="Enter your password"
                     required
+                    autoComplete="current-password"
                     className="w-full rounded-xl border border-gray-200 py-3.5 pl-12 pr-12 outline-none transition focus:border-rose-400 focus:ring-2 focus:ring-rose-100"
                   />
+
                   <button
                     type="button"
                     onClick={() => setShowPassword(!showPassword)}
@@ -108,21 +161,28 @@ export default function SignInPage() {
                 </div>
               </div>
 
+              {error && (
+                <p className="rounded-lg bg-red-50 p-3 text-sm text-red-600">
+                  {error}
+                </p>
+              )}
+
               <button
                 type="submit"
-                className="flex w-full items-center justify-center gap-2 rounded-xl bg-rose-600 py-3.5 font-semibold text-white transition hover:bg-rose-700"
+                disabled={loading}
+                className="flex w-full items-center justify-center gap-2 rounded-xl bg-rose-600 py-3.5 font-semibold text-white transition hover:bg-rose-700 disabled:cursor-not-allowed disabled:opacity-60"
               >
-                Sign In <ArrowRight size={19} />
+                {loading ? "Signing In..." : "Sign In"}
+                {!loading && <ArrowRight size={19} />}
               </button>
             </form>
 
             <p className="mt-8 text-center text-sm text-gray-500">
-              Don't have an account?{" "}
+              Don&apos;t have an account?{" "}
               <Link href="/sign-up" className="font-semibold text-rose-600 hover:underline">
                 Create Account
               </Link>
             </p>
-
           </div>
         </div>
       </div>
