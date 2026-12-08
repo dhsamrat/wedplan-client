@@ -13,6 +13,7 @@ import {
   XCircle,
   ArrowRight,
   RefreshCw,
+  CreditCard,
 } from "lucide-react";
 
 interface Statistics {
@@ -55,10 +56,7 @@ export default function AdminDashboardPage() {
 
       const response = await fetch(
         `${apiUrl.replace(/\/$/, "")}/api/admin/statistics`,
-        {
-          method: "GET",
-          credentials: "include",
-        }
+        { credentials: "include" }
       );
 
       const data = await response.json();
@@ -82,55 +80,8 @@ export default function AdminDashboardPage() {
   };
 
   useEffect(() => {
-    let cancelled = false;
-
-    const loadStatistics = async () => {
-      try {
-        if (!apiUrl) {
-          throw new Error("Backend URL is missing.");
-        }
-
-        const response = await fetch(
-          `${apiUrl.replace(/\/$/, "")}/api/admin/statistics`,
-          {
-            method: "GET",
-            credentials: "include",
-          }
-        );
-
-        const data = await response.json();
-
-        if (!response.ok) {
-          throw new Error(
-            data.message || "Failed to load statistics."
-          );
-        }
-
-        if (!cancelled) {
-          setStatistics(data.statistics);
-          setError("");
-        }
-      } catch (err) {
-        if (!cancelled) {
-          setError(
-            err instanceof Error
-              ? err.message
-              : "Something went wrong."
-          );
-        }
-      } finally {
-        if (!cancelled) {
-          setLoading(false);
-        }
-      }
-    };
-
-    void loadStatistics();
-
-    return () => {
-      cancelled = true;
-    };
-  }, [apiUrl]);
+    void fetchStatistics();
+  }, []);
 
   const cards = [
     {
@@ -177,6 +128,27 @@ export default function AdminDashboardPage() {
     },
   ];
 
+  const quickActions = [
+    {
+      title: "Manage Services",
+      description: "Review, approve, reject or delete services.",
+      href: "/admin/dashboard/services",
+      icon: BriefcaseBusiness,
+    },
+    {
+      title: "Manage Users",
+      description: "View, search, block and unblock users.",
+      href: "/admin/dashboard/users",
+      icon: Users,
+    },
+    {
+      title: "Transactions",
+      description: "View and monitor platform payment transactions.",
+      href: "/admin/dashboard/transactions",
+      icon: CreditCard,
+    },
+  ];
+
   return (
     <div className="min-h-screen bg-rose-50/40 px-4 py-8 sm:px-6 lg:px-8">
       <div className="mx-auto max-w-7xl">
@@ -202,7 +174,10 @@ export default function AdminDashboardPage() {
             disabled={loading}
             className="flex items-center justify-center gap-2 rounded-lg bg-rose-600 px-5 py-3 font-semibold text-white transition hover:bg-rose-700 disabled:opacity-50"
           >
-            <RefreshCw size={18} />
+            <RefreshCw
+              size={18}
+              className={loading ? "animate-spin" : ""}
+            />
             {loading ? "Loading..." : "Refresh"}
           </button>
         </div>
@@ -253,16 +228,42 @@ export default function AdminDashboardPage() {
           </h2>
 
           <p className="mt-2 text-sm text-gray-500">
-            Manage services from your admin dashboard.
+            Manage different sections of your admin dashboard.
           </p>
 
-          <Link
-            href="/admin/dashboard/services"
-            className="mt-5 inline-flex items-center gap-2 rounded-lg bg-rose-600 px-5 py-3 font-semibold text-white transition hover:bg-rose-700"
-          >
-            Manage Pending Services
-            <ArrowRight size={18} />
-          </Link>
+          <div className="mt-6 grid grid-cols-1 gap-4 md:grid-cols-3">
+            {quickActions.map((action) => {
+              const Icon = action.icon;
+
+              return (
+                <Link
+                  key={action.href}
+                  href={action.href}
+                  className="group rounded-xl border border-rose-100 p-5 transition hover:-translate-y-1 hover:border-rose-300 hover:shadow-md"
+                >
+                  <div className="mb-4 flex h-11 w-11 items-center justify-center rounded-lg bg-rose-100 text-rose-600">
+                    <Icon size={22} />
+                  </div>
+
+                  <h3 className="font-bold text-gray-800">
+                    {action.title}
+                  </h3>
+
+                  <p className="mt-2 text-sm text-gray-500">
+                    {action.description}
+                  </p>
+
+                  <span className="mt-4 inline-flex items-center gap-2 text-sm font-semibold text-rose-600">
+                    Open
+                    <ArrowRight
+                      size={16}
+                      className="transition group-hover:translate-x-1"
+                    />
+                  </span>
+                </Link>
+              );
+            })}
+          </div>
         </div>
 
       </div>
