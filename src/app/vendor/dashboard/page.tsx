@@ -42,11 +42,21 @@ interface Booking {
   };
 }
 
+interface Subscription {
+  plan: "free" | "premium";
+  expiresAt: string | null;
+}
+
 export default function VendorDashboardPage() {
   const { data: session, isPending: sessionLoading } = useSession();
 
   const [services, setServices] = useState<Service[]>([]);
   const [bookings, setBookings] = useState<Booking[]>([]);
+  const [subscription, setSubscription] = useState<Subscription>({
+    plan: "free",
+    expiresAt: null,
+  });
+
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
 
@@ -55,18 +65,28 @@ export default function VendorDashboardPage() {
 
     const fetchDashboardData = async () => {
       try {
-        const [servicesResponse, bookingsResponse] =
-          await Promise.all([
-            fetch(`${API_URL}/api/services/my-services`, {
-              credentials: "include",
-            }),
-            fetch(`${API_URL}/api/bookings/vendor-requests`, {
-              credentials: "include",
-            }),
-          ]);
+        const [
+          servicesResponse,
+          bookingsResponse,
+          subscriptionResponse,
+        ] = await Promise.all([
+          fetch(`${API_URL}/api/services/my-services`, {
+            credentials: "include",
+          }),
+          fetch(`${API_URL}/api/bookings/vendor-requests`, {
+            credentials: "include",
+          }),
+          fetch(`${API_URL}/api/subscriptions/me`, {
+            credentials: "include",
+          }),
+        ]);
 
-        const servicesData = await servicesResponse.json();
-        const bookingsData = await bookingsResponse.json();
+        const [servicesData, bookingsData, subscriptionData] =
+          await Promise.all([
+            servicesResponse.json(),
+            bookingsResponse.json(),
+            subscriptionResponse.json(),
+          ]);
 
         if (!servicesResponse.ok) {
           throw new Error(
@@ -77,6 +97,13 @@ export default function VendorDashboardPage() {
         if (!bookingsResponse.ok) {
           throw new Error(
             bookingsData.message || "Could not load bookings."
+          );
+        }
+
+        if (!subscriptionResponse.ok) {
+          throw new Error(
+            subscriptionData.message ||
+              "Could not load subscription details."
           );
         }
 
@@ -91,6 +118,15 @@ export default function VendorDashboardPage() {
             ? bookingsData.bookings
             : []
         );
+
+        setSubscription({
+          plan:
+            subscriptionData.subscription?.plan === "premium"
+              ? "premium"
+              : "free",
+          expiresAt:
+            subscriptionData.subscription?.expiresAt || null,
+        });
       } catch (err) {
         setError(
           err instanceof Error
@@ -132,11 +168,12 @@ export default function VendorDashboardPage() {
     );
   }
 
+  const isPremium = subscription.plan === "premium";
+
   const totalServices = services.length;
 
   const activeServices = services.filter(
-    (service) =>
-      service.status === "approved" && service.isActive
+    (service) => service.isActive
   ).length;
 
   const pendingServices = services.filter(
@@ -153,6 +190,18 @@ export default function VendorDashboardPage() {
     (booking) => booking.status?.toLowerCase() === "accepted"
   ).length;
 
+  const rejectedBookings = bookings.filter(
+    (booking) => booking.status?.toLowerCase() === "rejected"
+  ).length;
+
+  const FREE_PLAN_LIMIT = 3;
+  const hasReachedFreeLimit =
+    !isPremium && activeServices >= FREE_PLAN_LIMIT;
+
+  const formattedExpiry = subscription.expiresAt
+    ? new Date(subscription.expiresAt).toLocaleDateString()
+    : null;
+
   const stats = [
     {
       title: "Total Services",
@@ -164,7 +213,7 @@ export default function VendorDashboardPage() {
     {
       title: "Active Services",
       value: activeServices,
-      description: "Approved and available",
+      description: "Currently active services",
       icon: CheckCircle2,
       color: "bg-green-50 text-green-600",
     },
@@ -204,13 +253,23 @@ export default function VendorDashboardPage() {
             </p>
           </div>
 
-          <Link
-            href="/vendor/dashboard/services/add"
-            className="inline-flex items-center justify-center gap-2 rounded-xl bg-rose-500 px-5 py-3 font-semibold text-white shadow-sm transition hover:bg-rose-600"
-          >
-            <Plus size={19} />
-            Add New Service
-          </Link>
+          {hasReachedFreeLimit ? (
+            <Link
+              href="/vendor/dashboard/premium"
+              className="inline-flex items-center justify-center gap-2 rounded-xl bg-amber-500 px-5 py-3 font-semibold text-white shadow-sm transition hover:bg-amber-600"
+            >
+              <Crown size={19} />
+              Upgrade to Premium
+            </Link>
+          ) : (
+            <Link
+              href="/vendor/dashboard/services/add"
+              className="inline-flex items-center justify-center gap-2 rounded-xl bg-rose-500 px-5 py-3 font-semibold text-white shadow-sm transition hover:bg-rose-600"
+            >
+              <Plus size={19} />
+              Add New Service
+            </Link>
+          )}
         </div>
 
         {/* Error */}
@@ -240,9 +299,7 @@ export default function VendorDashboardPage() {
                     </h2>
                   </div>
 
-                  <div
-                    className={`rounded-xl p-3 ${stat.color}`}
-                  >
+                  <div className={`rounded-xl p-3 ${stat.color}`}>
                     <Icon size={23} />
                   </div>
                 </div>
@@ -269,9 +326,7 @@ export default function VendorDashboardPage() {
                 className="group rounded-xl border border-gray-200 p-5 transition hover:border-rose-300 hover:bg-rose-50"
               >
                 <BriefcaseBusiness className="mb-3 text-rose-500" size={25} />
-                <h3 className="font-semibold text-gray-900">
-                  Manage Services
-                </h3>
+                <h3 className="font-semibold text-gray-900">Manage Services</h3>
                 <p className="mt-1 text-sm text-gray-500">
                   View and manage your services.
                 </p>
@@ -283,9 +338,7 @@ export default function VendorDashboardPage() {
                 className="group rounded-xl border border-gray-200 p-5 transition hover:border-rose-300 hover:bg-rose-50"
               >
                 <CalendarCheck className="mb-3 text-rose-500" size={25} />
-                <h3 className="font-semibold text-gray-900">
-                  Manage Bookings
-                </h3>
+                <h3 className="font-semibold text-gray-900">Manage Bookings</h3>
                 <p className="mt-1 text-sm text-gray-500">
                   Review and respond to booking requests.
                 </p>
@@ -297,11 +350,11 @@ export default function VendorDashboardPage() {
                 className="group rounded-xl border border-gray-200 p-5 transition hover:border-rose-300 hover:bg-rose-50"
               >
                 <Crown className="mb-3 text-amber-500" size={25} />
-                <h3 className="font-semibold text-gray-900">
-                  Premium Plan
-                </h3>
+                <h3 className="font-semibold text-gray-900">Premium Plan</h3>
                 <p className="mt-1 text-sm text-gray-500">
-                  Explore premium membership.
+                  {isPremium
+                    ? "View your premium membership."
+                    : "Explore premium membership."}
                 </p>
                 <ArrowUpRight className="mt-4 text-gray-400 transition group-hover:text-rose-500" size={20} />
               </Link>
@@ -311,9 +364,7 @@ export default function VendorDashboardPage() {
                 className="group rounded-xl border border-gray-200 p-5 transition hover:border-rose-300 hover:bg-rose-50"
               >
                 <Settings className="mb-3 text-rose-500" size={25} />
-                <h3 className="font-semibold text-gray-900">
-                  Profile Settings
-                </h3>
+                <h3 className="font-semibold text-gray-900">Profile Settings</h3>
                 <p className="mt-1 text-sm text-gray-500">
                   Manage your account information.
                 </p>
@@ -330,12 +381,8 @@ export default function VendorDashboardPage() {
 
             <div className="space-y-5">
               <div className="flex items-center justify-between">
-                <span className="text-sm text-gray-500">
-                  Total Requests
-                </span>
-                <span className="font-bold text-gray-900">
-                  {totalBookings}
-                </span>
+                <span className="text-sm text-gray-500">Total Requests</span>
+                <span className="font-bold text-gray-900">{totalBookings}</span>
               </div>
 
               <div className="flex items-center justify-between">
@@ -343,9 +390,7 @@ export default function VendorDashboardPage() {
                   <Clock size={16} className="text-amber-500" />
                   Pending
                 </span>
-                <span className="font-bold text-amber-600">
-                  {pendingBookings}
-                </span>
+                <span className="font-bold text-amber-600">{pendingBookings}</span>
               </div>
 
               <div className="flex items-center justify-between">
@@ -353,9 +398,7 @@ export default function VendorDashboardPage() {
                   <CheckCircle2 size={16} className="text-green-500" />
                   Accepted
                 </span>
-                <span className="font-bold text-green-600">
-                  {acceptedBookings}
-                </span>
+                <span className="font-bold text-green-600">{acceptedBookings}</span>
               </div>
 
               <div className="flex items-center justify-between">
@@ -363,14 +406,7 @@ export default function VendorDashboardPage() {
                   <XCircle size={16} className="text-red-500" />
                   Rejected
                 </span>
-                <span className="font-bold text-red-600">
-                  {
-                    bookings.filter(
-                      (booking) =>
-                        booking.status?.toLowerCase() === "rejected"
-                    ).length
-                  }
-                </span>
+                <span className="font-bold text-red-600">{rejectedBookings}</span>
               </div>
             </div>
 
@@ -425,7 +461,8 @@ export default function VendorDashboardPage() {
                     </p>
                     {booking.eventDate && (
                       <p className="mt-1 text-xs text-gray-400">
-                        Event: {new Date(booking.eventDate).toLocaleDateString()}
+                        Event:{" "}
+                        {new Date(booking.eventDate).toLocaleDateString()}
                       </p>
                     )}
                   </div>
@@ -439,42 +476,96 @@ export default function VendorDashboardPage() {
           )}
         </div>
 
-        {/* Service Plan */}
+        {/* Subscription Plan */}
         <div className="mt-6 flex flex-col justify-between gap-4 rounded-2xl border border-rose-100 bg-gradient-to-r from-rose-50 to-pink-50 p-6 sm:flex-row sm:items-center">
           <div>
             <div className="mb-2 flex items-center gap-2">
               <Crown className="text-amber-500" size={22} />
-              <h2 className="font-bold text-gray-900">
-                Free Plan
+              <h2 className="font-bold capitalize text-gray-900">
+                {subscription.plan} Plan
               </h2>
+              {isPremium && (
+                <span className="rounded-full bg-amber-100 px-3 py-1 text-xs font-bold text-amber-700">
+                  PREMIUM
+                </span>
+              )}
             </div>
-            <p className="text-sm text-gray-600">
-              Free vendors can have up to 3 active services.
-            </p>
-            <p className="mt-1 text-sm text-gray-500">
-              Active services: {activeServices} / 3
-            </p>
+
+            {isPremium ? (
+              <>
+                <p className="text-sm text-gray-600">
+                  You have unlimited active services with Premium membership.
+                </p>
+                {formattedExpiry && (
+                  <p className="mt-2 text-sm font-semibold text-gray-700">
+                    Expires on: {formattedExpiry}
+                  </p>
+                )}
+              </>
+            ) : (
+              <>
+                <p className="text-sm text-gray-600">
+                  Free vendors can have up to 3 active services.
+                </p>
+                <p className="mt-1 text-sm font-semibold text-gray-700">
+                  Active services: {activeServices} / {FREE_PLAN_LIMIT}
+                </p>
+
+                <div className="mt-3 h-2 w-full max-w-xs overflow-hidden rounded-full bg-white">
+                  <div
+                    className="h-full rounded-full bg-rose-500 transition-all"
+                    style={{
+                      width: `${Math.min(
+                        (activeServices / FREE_PLAN_LIMIT) * 100,
+                        100
+                      )}%`,
+                    }}
+                  />
+                </div>
+
+                {hasReachedFreeLimit && (
+                  <p className="mt-2 text-sm font-medium text-rose-600">
+                    You have reached your Free Plan service limit.
+                  </p>
+                )}
+              </>
+            )}
           </div>
 
           <Link
             href="/vendor/dashboard/premium"
             className="inline-flex items-center justify-center gap-2 rounded-xl bg-rose-500 px-5 py-3 text-sm font-semibold text-white transition hover:bg-rose-600"
           >
-            Explore Premium
+            <Crown size={17} />
+            {isPremium ? "View Membership" : "Explore Premium"}
             <ArrowUpRight size={17} />
           </Link>
         </div>
 
-        {/* Sidebar-style navigation */}
+        {/* Navigation */}
         <div className="mt-6 flex flex-wrap gap-3 text-sm">
-          <Link href="/vendor/dashboard" className="flex items-center gap-2 rounded-lg bg-white px-4 py-2 text-gray-600 shadow-sm">
-            <LayoutDashboard size={16} /> Overview
+          <Link
+            href="/vendor/dashboard"
+            className="flex items-center gap-2 rounded-lg bg-white px-4 py-2 text-gray-600 shadow-sm"
+          >
+            <LayoutDashboard size={16} />
+            Overview
           </Link>
-          <Link href="/vendor/dashboard/services" className="flex items-center gap-2 rounded-lg bg-white px-4 py-2 text-gray-600 shadow-sm">
-            <BriefcaseBusiness size={16} /> My Services
+
+          <Link
+            href="/vendor/dashboard/services"
+            className="flex items-center gap-2 rounded-lg bg-white px-4 py-2 text-gray-600 shadow-sm"
+          >
+            <BriefcaseBusiness size={16} />
+            My Services
           </Link>
-          <Link href="/vendor/dashboard/booking-requests" className="flex items-center gap-2 rounded-lg bg-white px-4 py-2 text-gray-600 shadow-sm">
-            <CalendarCheck size={16} /> Bookings
+
+          <Link
+            href="/vendor/dashboard/booking-requests"
+            className="flex items-center gap-2 rounded-lg bg-white px-4 py-2 text-gray-600 shadow-sm"
+          >
+            <CalendarCheck size={16} />
+            Bookings
           </Link>
         </div>
       </div>
