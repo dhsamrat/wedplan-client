@@ -1,7 +1,7 @@
 
 "use client";
 
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import Image from "next/image";
 
 interface Service {
@@ -13,9 +13,12 @@ interface Service {
   location: string;
   images?: string[];
   status: "pending" | "approved" | "rejected";
+  isActive: boolean;
   createdAt: string;
   vendorId: string;
 }
+
+type StatusFilter = "all" | "pending" | "approved" | "rejected";
 
 export default function AdminServicesPage() {
   const [services, setServices] = useState<Service[]>([]);
@@ -23,72 +26,32 @@ export default function AdminServicesPage() {
   const [error, setError] = useState("");
   const [message, setMessage] = useState("");
   const [processingId, setProcessingId] = useState("");
+  const [statusFilter, setStatusFilter] = useState<StatusFilter>("all");
+  const [search, setSearch] = useState("");
 
   const apiUrl = process.env.NEXT_PUBLIC_API_URL;
 
-  // Load pending services
-  useEffect(() => {
-    let cancelled = false;
-
-    const loadServices = async () => {
-      try {
-        if (!apiUrl) {
-          throw new Error("Backend URL is missing. Check .env.local.");
-        }
-
-        const response = await fetch(
-          `${apiUrl.replace(/\/$/, "")}/api/services/admin/pending`,
-          {
-            method: "GET",
-            credentials: "include",
-          }
-        );
-
-        const data = await response.json();
-
-        if (!response.ok) {
-          throw new Error(data.message || "Failed to load services.");
-        }
-
-        if (!cancelled) {
-          setServices(data.services || []);
-          setError("");
-        }
-      } catch (err) {
-        if (!cancelled) {
-          setError(
-            err instanceof Error
-              ? err.message
-              : "Something went wrong."
-          );
-        }
-      } finally {
-        if (!cancelled) {
-          setLoading(false);
-        }
-      }
-    };
-
-    void loadServices();
-
-    return () => {
-      cancelled = true;
-    };
-  }, [apiUrl]);
-
-  // Refresh services
-  const handleRefresh = async () => {
+  const loadServices = useCallback(async () => {
     try {
       setLoading(true);
       setError("");
-      setMessage("");
 
       if (!apiUrl) {
-        throw new Error("Backend URL is missing.");
+        throw new Error("Backend URL is missing. Check .env.local.");
+      }
+
+      const params = new URLSearchParams();
+
+      if (statusFilter !== "all") {
+        params.set("status", statusFilter);
+      }
+
+      if (search.trim()) {
+        params.set("search", search.trim());
       }
 
       const response = await fetch(
-        `${apiUrl.replace(/\/$/, "")}/api/services/admin/pending`,
+        `${apiUrl.replace(/\/$/, "")}/api/services/admin/all?${params.toString()}`,
         {
           method: "GET",
           credentials: "include",
@@ -109,15 +72,25 @@ export default function AdminServicesPage() {
     } finally {
       setLoading(false);
     }
-  };
+  }, [apiUrl, statusFilter, search]);
 
-  // Approve or reject service
+  useEffect(() => {
+    void loadServices();
+  }, [loadServices]);
+
   const handleAction = async (
     serviceId: string,
-    action: "approve" | "reject"
+    action: "approve" | "reject" | "delete"
   ) => {
+    const actionText =
+      action === "delete"
+        ? "delete"
+        : action === "approve"
+          ? "approve"
+          : "reject";
+
     const confirmed = window.confirm(
-      `Are you sure you want to ${action} this service?`
+      `Are you sure you want to ${actionText} this service?`
     );
 
     if (!confirmed) return;
@@ -131,10 +104,14 @@ export default function AdminServicesPage() {
         throw new Error("Backend URL is missing.");
       }
 
+      const isDelete = action === "delete";
+
       const response = await fetch(
-        `${apiUrl.replace(/\/$/, "")}/api/services/admin/${serviceId}/${action}`,
+        `${apiUrl.replace(/\/$/, "")}/api/services/admin/${serviceId}${
+          isDelete ? "" : `/${action}`
+        }`,
         {
-          method: "PATCH",
+          method: isDelete ? "DELETE" : "PATCH",
           credentials: "include",
           headers: {
             "Content-Type": "application/json",
@@ -145,18 +122,18 @@ export default function AdminServicesPage() {
       const data = await response.json();
 
       if (!response.ok) {
-        throw new Error(data.message || `Failed to ${action} service.`);
+        throw new Error(data.message || `Failed to ${actionText} service.`);
       }
 
-      setServices((previous) =>
-        previous.filter((service) => service._id !== serviceId)
+      setMessage(
+        action === "delete"
+          ? "Service deleted successfully!"
+          : action === "approve"
+            ? "Service approved successfully!"
+            : "Service rejected successfully!"
       );
 
-      setMessage(
-        action === "approve"
-          ? "Service approved successfully!"
-          : "Service rejected successfully!"
-      );
+      await loadServices();
     } catch (err) {
       setError(
         err instanceof Error ? err.message : "Something went wrong."
@@ -166,10 +143,29 @@ export default function AdminServicesPage() {
     }
   };
 
+  const counts = {
+    all: services.length,
+    pending: services.filter((service) => service.status === "pending").length,
+    approved: services.filter((service) => service.status === "approved").length,
+    rejected: services.filter((service) => service.status === "rejected").length,
+  };
+
+  const filterOptions: { label: string; value: StatusFilter }[] = [
+    { label: "All Services", value: "all" },
+    { label: "Pending", value: "pending" },
+    { label: "Approved", value: "approved" },
+    { label: "Rejected", value: "rejected" },
+  ];
+
+  const statusStyles = {
+    pending: "bg-yellow-100 text-yellow-700",
+    approved: "bg-green-100 text-green-700",
+    rejected: "bg-red-100 text-red-700",
+  };
+
   return (
     <div className="min-h-screen bg-rose-50/40 px-4 py-8 sm:px-6 lg:px-8">
       <div className="mx-auto max-w-7xl">
-
         <div className="mb-8 flex flex-col justify-between gap-4 sm:flex-row sm:items-center">
           <div>
             <p className="mb-2 text-sm font-semibold uppercase tracking-wider text-rose-500">
@@ -177,16 +173,16 @@ export default function AdminServicesPage() {
             </p>
 
             <h1 className="text-3xl font-bold text-gray-800">
-              Pending Services
+              Manage Services
             </h1>
 
             <p className="mt-2 text-gray-500">
-              Review vendor services and approve or reject submissions.
+              Review, approve, reject and manage vendor services.
             </p>
           </div>
 
           <button
-            onClick={handleRefresh}
+            onClick={() => void loadServices()}
             disabled={loading}
             className="rounded-lg bg-rose-600 px-5 py-3 font-semibold text-white transition hover:bg-rose-700 disabled:opacity-50"
           >
@@ -206,20 +202,59 @@ export default function AdminServicesPage() {
           </div>
         )}
 
-        {loading && (
-          <div className="rounded-xl bg-white p-10 text-center shadow-sm">
-            Loading pending services...
-          </div>
-        )}
+        <div className="mb-6 grid grid-cols-2 gap-4 md:grid-cols-4">
+          {filterOptions.map((option) => (
+            <button
+              key={option.value}
+              onClick={() => setStatusFilter(option.value)}
+              className={`rounded-xl border p-4 text-left transition ${
+                statusFilter === option.value
+                  ? "border-rose-500 bg-rose-100"
+                  : "border-rose-100 bg-white hover:border-rose-300"
+              }`}
+            >
+              <p className="text-sm font-medium text-gray-600">
+                {option.label}
+              </p>
+              <p className="mt-2 text-2xl font-bold text-gray-800">
+                {counts[option.value]}
+              </p>
+            </button>
+          ))}
+        </div>
+
+        <div className="mb-6 rounded-xl border border-rose-100 bg-white p-4">
+          <label
+            htmlFor="service-search"
+            className="mb-2 block text-sm font-semibold text-gray-700"
+          >
+            Search Services
+          </label>
+
+          <input
+            id="service-search"
+            type="text"
+            value={search}
+            onChange={(event) => setSearch(event.target.value)}
+            placeholder="Search by service title..."
+            className="w-full rounded-lg border border-gray-200 px-4 py-3 outline-none transition focus:border-rose-500 focus:ring-2 focus:ring-rose-100"
+          />
+        </div>
 
         {!loading && !error && services.length === 0 && (
           <div className="rounded-xl bg-white px-6 py-16 text-center shadow-sm">
             <h2 className="text-xl font-semibold text-gray-800">
-              No Pending Services
+              No Services Found
             </h2>
             <p className="mt-2 text-gray-500">
-              There are currently no services waiting for approval.
+              No services match your current filter or search.
             </p>
+          </div>
+        )}
+
+        {loading && (
+          <div className="rounded-xl bg-white p-10 text-center shadow-sm">
+            Loading services...
           </div>
         )}
 
@@ -247,13 +282,17 @@ export default function AdminServicesPage() {
                 </div>
 
                 <div className="p-5">
-                  <div className="mb-3 flex items-center justify-between gap-2">
+                  <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
                     <span className="rounded-full bg-rose-100 px-3 py-1 text-xs font-semibold text-rose-700">
                       {service.category}
                     </span>
 
-                    <span className="rounded-full bg-yellow-100 px-3 py-1 text-xs font-semibold text-yellow-700">
-                      Pending
+                    <span
+                      className={`rounded-full px-3 py-1 text-xs font-semibold capitalize ${
+                        statusStyles[service.status]
+                      }`}
+                    >
+                      {service.status}
                     </span>
                   </div>
 
@@ -285,21 +324,41 @@ export default function AdminServicesPage() {
                     </p>
                   </div>
 
-                  <div className="mt-5 flex gap-3">
-                    <button
-                      onClick={() => handleAction(service._id, "approve")}
-                      disabled={processingId === service._id}
-                      className="flex-1 rounded-lg bg-green-600 px-3 py-3 text-sm font-semibold text-white hover:bg-green-700 disabled:opacity-50"
-                    >
-                      {processingId === service._id ? "Processing..." : "Approve"}
-                    </button>
+                  <div className="mt-5 grid grid-cols-2 gap-3">
+                    {service.status === "pending" && (
+                      <>
+                        <button
+                          onClick={() =>
+                            void handleAction(service._id, "approve")
+                          }
+                          disabled={processingId === service._id}
+                          className="rounded-lg bg-green-600 px-3 py-3 text-sm font-semibold text-white hover:bg-green-700 disabled:opacity-50"
+                        >
+                          Approve
+                        </button>
+
+                        <button
+                          onClick={() =>
+                            void handleAction(service._id, "reject")
+                          }
+                          disabled={processingId === service._id}
+                          className="rounded-lg bg-orange-600 px-3 py-3 text-sm font-semibold text-white hover:bg-orange-700 disabled:opacity-50"
+                        >
+                          Reject
+                        </button>
+                      </>
+                    )}
 
                     <button
-                      onClick={() => handleAction(service._id, "reject")}
+                      onClick={() =>
+                        void handleAction(service._id, "delete")
+                      }
                       disabled={processingId === service._id}
-                      className="flex-1 rounded-lg bg-red-600 px-3 py-3 text-sm font-semibold text-white hover:bg-red-700 disabled:opacity-50"
+                      className="col-span-2 rounded-lg border border-red-200 bg-red-50 px-3 py-3 text-sm font-semibold text-red-700 hover:bg-red-100 disabled:opacity-50"
                     >
-                      {processingId === service._id ? "Processing..." : "Reject"}
+                      {processingId === service._id
+                        ? "Processing..."
+                        : "Delete Service"}
                     </button>
                   </div>
                 </div>
