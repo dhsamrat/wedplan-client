@@ -3,7 +3,7 @@
 
 import Link from "next/link";
 import Image from "next/image";
-import { useEffect, useState } from "react";
+import { useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import {
   ArrowLeft,
@@ -27,22 +27,16 @@ export default function AddServicePage() {
   const [description, setDescription] = useState("");
 
   const [imageFile, setImageFile] = useState<File | null>(null);
-  const [preview, setPreview] = useState("");
 
   const [loading, setLoading] = useState(false);
   const [message, setMessage] = useState("");
   const [error, setError] = useState("");
 
-  useEffect(() => {
-    if (!imageFile) {
-      setPreview("");
-      return;
-    }
+  // Generate image preview without useEffect
+  const preview = useMemo(() => {
+    if (!imageFile) return "";
 
-    const objectUrl = URL.createObjectURL(imageFile);
-    setPreview(objectUrl);
-
-    return () => URL.revokeObjectURL(objectUrl);
+    return URL.createObjectURL(imageFile);
   }, [imageFile]);
 
   const handleImageChange = (
@@ -72,6 +66,19 @@ export default function AddServicePage() {
 
     setError("");
     setImageFile(file);
+  };
+
+  const handleRemoveImage = () => {
+    setImageFile(null);
+    setError("");
+
+    const input = document.getElementById(
+      "serviceImage"
+    ) as HTMLInputElement | null;
+
+    if (input) {
+      input.value = "";
+    }
   };
 
   const handleSubmit = async (
@@ -149,10 +156,8 @@ export default function AddServicePage() {
         "Service submitted successfully for admin review!"
       );
 
-      setTimeout(() => {
-        router.push("/vendor/dashboard/services");
-        router.refresh();
-      }, 1200);
+      router.push("/vendor/dashboard/services");
+      router.refresh();
     } catch (err) {
       console.error("Create service error:", err);
 
@@ -202,7 +207,6 @@ export default function AddServicePage() {
                 <h2 className="font-bold text-gray-900">
                   Basic Information
                 </h2>
-
                 <p className="text-xs text-gray-500">
                   Enter the main details of your service.
                 </p>
@@ -211,10 +215,7 @@ export default function AddServicePage() {
 
             <div className="space-y-5">
               <div>
-                <label
-                  htmlFor="title"
-                  className="mb-2 block text-sm font-semibold text-gray-700"
-                >
+                <label htmlFor="title" className="mb-2 block text-sm font-semibold text-gray-700">
                   Service Title *
                 </label>
 
@@ -232,18 +233,12 @@ export default function AddServicePage() {
               </div>
 
               <div>
-                <label
-                  htmlFor="category"
-                  className="mb-2 block text-sm font-semibold text-gray-700"
-                >
+                <label htmlFor="category" className="mb-2 block text-sm font-semibold text-gray-700">
                   Service Category *
                 </label>
 
                 <div className="relative">
-                  <Tag
-                    size={18}
-                    className="absolute left-4 top-1/2 -translate-y-1/2 text-gray-400"
-                  />
+                  <Tag size={18} className="absolute left-4 top-1/2 -translate-y-1/2 text-gray-400" />
 
                   <select
                     id="category"
@@ -253,32 +248,23 @@ export default function AddServicePage() {
                     className="w-full appearance-none rounded-xl border border-gray-200 bg-white px-4 py-3 pl-11 text-sm outline-none focus:border-rose-400"
                   >
                     <option value="">Select a category</option>
-                    <option value="Photography">Photography</option>
-                    <option value="Videography">Videography</option>
-                    <option value="Venue">Wedding Venue</option>
-                    <option value="Catering">Catering</option>
-                    <option value="Decoration">Decoration</option>
-                    <option value="Makeup">Makeup Artist</option>
-                    <option value="Wedding Planning">Wedding Planning</option>
-                    <option value="Music">Music & Entertainment</option>
-                    <option value="Other">Other</option>
+                    <option value="Photography & Videography">Photography & Videography</option>
+                    <option value="Wedding Venues">Wedding Venues</option>
+                    <option value="Decoration & Florist">Decoration & Florist</option>
+                    <option value="Catering Services">Catering Services</option>
+                    <option value="Makeup & Styling">Makeup & Styling</option>
+                    <option value="Wedding Fashion">Wedding Fashion</option>
                   </select>
                 </div>
               </div>
 
               <div>
-                <label
-                  htmlFor="description"
-                  className="mb-2 block text-sm font-semibold text-gray-700"
-                >
+                <label htmlFor="description" className="mb-2 block text-sm font-semibold text-gray-700">
                   Service Description *
                 </label>
 
                 <div className="relative">
-                  <FileText
-                    size={18}
-                    className="absolute left-4 top-4 text-gray-400"
-                  />
+                  <FileText size={18} className="absolute left-4 top-4 text-gray-400" />
 
                   <textarea
                     id="description"
@@ -311,18 +297,12 @@ export default function AddServicePage() {
 
             <div className="grid gap-5 sm:grid-cols-2">
               <div>
-                <label
-                  htmlFor="price"
-                  className="mb-2 block text-sm font-semibold text-gray-700"
-                >
+                <label htmlFor="price" className="mb-2 block text-sm font-semibold text-gray-700">
                   Starting Price (BDT) *
                 </label>
 
                 <div className="relative">
-                  <DollarSign
-                    size={18}
-                    className="absolute left-4 top-1/2 -translate-y-1/2 text-gray-400"
-                  />
+                  <DollarSign size={18} className="absolute left-4 top-1/2 -translate-y-1/2 text-gray-400" />
 
                   <input
                     id="price"
@@ -338,18 +318,12 @@ export default function AddServicePage() {
               </div>
 
               <div>
-                <label
-                  htmlFor="location"
-                  className="mb-2 block text-sm font-semibold text-gray-700"
-                >
+                <label htmlFor="location" className="mb-2 block text-sm font-semibold text-gray-700">
                   Service Location *
                 </label>
 
                 <div className="relative">
-                  <MapPin
-                    size={18}
-                    className="absolute left-4 top-1/2 -translate-y-1/2 text-gray-400"
-                  />
+                  <MapPin size={18} className="absolute left-4 top-1/2 -translate-y-1/2 text-gray-400" />
 
                   <input
                     id="location"
@@ -387,7 +361,7 @@ export default function AddServicePage() {
 
                 <button
                   type="button"
-                  onClick={() => setImageFile(null)}
+                  onClick={handleRemoveImage}
                   disabled={loading}
                   className="absolute right-3 top-3 rounded-full bg-white p-2 text-gray-700 shadow hover:text-red-500 disabled:opacity-50"
                   aria-label="Remove image"
@@ -423,19 +397,13 @@ export default function AddServicePage() {
           </section>
 
           {message && (
-            <p
-              role="status"
-              className="rounded-xl bg-green-50 p-4 text-sm text-green-700"
-            >
+            <p role="status" className="rounded-xl bg-green-50 p-4 text-sm text-green-700">
               {message}
             </p>
           )}
 
           {error && (
-            <p
-              role="alert"
-              className="rounded-xl bg-red-50 p-4 text-sm text-red-700"
-            >
+            <p role="alert" className="rounded-xl bg-red-50 p-4 text-sm text-red-700">
               {error}
             </p>
           )}
