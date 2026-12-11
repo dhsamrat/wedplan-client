@@ -3,6 +3,13 @@
 
 import { useEffect, useState } from "react";
 import Image from "next/image";
+import Link from "next/link";
+import { useSession } from "@/lib/auth-client";
+import {
+  LoaderCircle,
+  ShieldAlert,
+  RefreshCw,
+} from "lucide-react";
 
 interface Booking {
   _id: string;
@@ -23,43 +30,65 @@ interface Booking {
   };
 }
 
+const API_URL =
+  process.env.NEXT_PUBLIC_API_URL || "http://localhost:5000";
+
 export default function VendorBookingRequestsPage() {
+  const { data: session, isPending: sessionLoading } = useSession();
+
   const [bookings, setBookings] = useState<Booking[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
+  const [isBlocked, setIsBlocked] = useState(false);
+  const [accessError, setAccessError] = useState("");
   const [processingId, setProcessingId] = useState("");
 
-  const apiUrl = process.env.NEXT_PUBLIC_API_URL;
-
+  // Load booking requests and verify vendor access
   useEffect(() => {
+    if (
+      sessionLoading ||
+      !session ||
+      session.user.role !== "vendor"
+    ) {
+      return;
+    }
+
     let cancelled = false;
 
     const loadBookings = async () => {
       try {
-        if (!apiUrl) {
-          throw new Error("Backend URL is missing.");
-        }
-
         const response = await fetch(
-          `${apiUrl.replace(/\/$/, "")}/api/bookings/vendor-requests`,
-          { credentials: "include" }
+          `${API_URL}/api/bookings/vendor-requests`,
+          {
+            credentials: "include",
+          }
         );
 
         const data = await response.json();
 
-        if (!response.ok) {
-          throw new Error(data.message || "Failed to load booking requests.");
+        if (cancelled) return;
+
+        if (
+          response.status === 403 &&
+          /blocked/i.test(data.message || "")
+        ) {
+          setIsBlocked(true);
+          setBookings([]);
+          return;
         }
 
-        if (!cancelled) {
-          setBookings(data.bookings || []);
-          setError("");
-        }
-      } catch (err) {
-        if (!cancelled) {
+        if (!response.ok) {
           setError(
-            err instanceof Error ? err.message : "Something went wrong."
+            data.message || "Failed to load booking requests."
           );
+          return;
+        }
+
+        setBookings(data.bookings || []);
+        setError("");
+      } catch {
+        if (!cancelled) {
+          setAccessError("Unable to connect to the server.");
         }
       } finally {
         if (!cancelled) {
@@ -68,43 +97,56 @@ export default function VendorBookingRequestsPage() {
       }
     };
 
-    void loadBookings();
+    loadBookings();
 
     return () => {
       cancelled = true;
     };
-  }, [apiUrl]);
+  }, [session, sessionLoading]);
 
+  // Refresh booking requests
   const refreshBookings = async () => {
     try {
-      if (!apiUrl) {
-        throw new Error("Backend URL is missing.");
-      }
-
       setLoading(true);
       setError("");
 
       const response = await fetch(
-        `${apiUrl.replace(/\/$/, "")}/api/bookings/vendor-requests`,
-        { credentials: "include" }
+        `${API_URL}/api/bookings/vendor-requests`,
+        {
+          credentials: "include",
+        }
       );
 
       const data = await response.json();
 
+      if (
+        response.status === 403 &&
+        /blocked/i.test(data.message || "")
+      ) {
+        setIsBlocked(true);
+        setBookings([]);
+        return;
+      }
+
       if (!response.ok) {
-        throw new Error(data.message || "Failed to load booking requests.");
+        throw new Error(
+          data.message || "Failed to load booking requests."
+        );
       }
 
       setBookings(data.bookings || []);
     } catch (err) {
       setError(
-        err instanceof Error ? err.message : "Something went wrong."
+        err instanceof Error
+          ? err.message
+          : "Something went wrong."
       );
     } finally {
       setLoading(false);
     }
   };
 
+  // Accept or reject booking
   const updateBookingStatus = async (
     bookingId: string,
     status: "accept" | "reject"
@@ -113,12 +155,8 @@ export default function VendorBookingRequestsPage() {
       setProcessingId(bookingId);
       setError("");
 
-      if (!apiUrl) {
-        throw new Error("Backend URL is missing.");
-      }
-
       const response = await fetch(
-        `${apiUrl.replace(/\/$/, "")}/api/bookings/${bookingId}/${status}`,
+        `${API_URL}/api/bookings/${bookingId}/${status}`,
         {
           method: "PATCH",
           credentials: "include",
@@ -127,14 +165,27 @@ export default function VendorBookingRequestsPage() {
 
       const data = await response.json();
 
+      if (
+        response.status === 403 &&
+        /blocked/i.test(data.message || "")
+      ) {
+        setIsBlocked(true);
+        setBookings([]);
+        return;
+      }
+
       if (!response.ok) {
-        throw new Error(data.message || "Failed to update booking.");
+        throw new Error(
+          data.message || "Failed to update booking."
+        );
       }
 
       await refreshBookings();
     } catch (err) {
       setError(
-        err instanceof Error ? err.message : "Something went wrong."
+        err instanceof Error
+          ? err.message
+          : "Something went wrong."
       );
     } finally {
       setProcessingId("");
@@ -172,8 +223,97 @@ export default function VendorBookingRequestsPage() {
     (booking) => booking.status === "pending"
   ).length;
 
+  // Session loading
+  if (sessionLoading) {
+    return (
+      <div className="flex min-h-[60vh] items-center justify-center">
+        <LoaderCircle className="h-8 w-8 animate-spin text-rose-500" />
+      </div>
+    );
+  }
+
+  // Role protection
+  if (!session || session.user.role !== "vendor") {
+    return (
+      <div className="flex min-h-[60vh] flex-col items-center justify-center gap-4 px-4 text-center">
+        <ShieldAlert className="h-12 w-12 text-red-500" />
+
+        <h1 className="text-2xl font-bold text-gray-900">
+          Access Denied
+        </h1>
+
+        <p className="text-gray-500">
+          Please sign in with a vendor account.
+        </p>
+
+        <Link
+          href="/sign-in"
+          className="rounded-xl bg-rose-500 px-6 py-3 font-semibold text-white"
+        >
+          Sign In
+        </Link>
+      </div>
+    );
+  }
+
+  // Blocked account protection
+  if (isBlocked) {
+    return (
+      <div className="flex min-h-[70vh] items-center justify-center bg-gray-50 px-4 py-12">
+        <div className="w-full max-w-lg rounded-3xl border border-red-100 bg-white p-8 text-center shadow-sm sm:p-10">
+          <div className="mx-auto mb-6 flex h-16 w-16 items-center justify-center rounded-full bg-red-50">
+            <ShieldAlert className="h-9 w-9 text-red-500" />
+          </div>
+
+          <h1 className="text-2xl font-bold text-gray-900">
+            Account Blocked
+          </h1>
+
+          <p className="mt-4 leading-7 text-gray-600">
+            Your account has been blocked by the administrator.
+            You cannot access booking requests or manage customer
+            bookings. Please contact the administrator for assistance.
+          </p>
+
+          <Link
+            href="/"
+            className="mt-7 inline-flex items-center justify-center rounded-xl bg-rose-500 px-6 py-3 font-semibold text-white transition hover:bg-rose-600"
+          >
+            Back to Home
+          </Link>
+        </div>
+      </div>
+    );
+  }
+
+  // API connection error
+  if (accessError) {
+    return (
+      <div className="flex min-h-[60vh] flex-col items-center justify-center gap-4 px-4 text-center">
+        <p className="text-red-600">{accessError}</p>
+
+        <button
+          onClick={refreshBookings}
+          className="rounded-xl bg-rose-500 px-5 py-3 text-white"
+        >
+          Try Again
+        </button>
+      </div>
+    );
+  }
+
+  // Loading
+  if (loading) {
+    return (
+      <div className="flex min-h-[60vh] items-center justify-center gap-3 text-gray-600">
+        <LoaderCircle className="h-6 w-6 animate-spin text-rose-500" />
+        Loading booking requests...
+      </div>
+    );
+  }
+
   return (
-    <main className="min-h-screen bg-rose-50/40 p-6">
+    <main className="min-h-screen bg-rose-50/40 p-4 sm:p-6">
       <div className="mx-auto max-w-6xl">
         <div className="mb-8 flex flex-col justify-between gap-4 sm:flex-row sm:items-center">
           <div>
@@ -189,8 +329,9 @@ export default function VendorBookingRequestsPage() {
           <button
             onClick={refreshBookings}
             disabled={loading}
-            className="rounded-lg border border-rose-200 bg-white px-5 py-3 font-medium text-rose-600 hover:bg-rose-50 disabled:opacity-50"
+            className="inline-flex items-center justify-center gap-2 rounded-lg border border-rose-200 bg-white px-5 py-3 font-medium text-rose-600 hover:bg-rose-50 disabled:opacity-50"
           >
+            <RefreshCw size={17} />
             Refresh Requests
           </button>
         </div>
@@ -198,6 +339,7 @@ export default function VendorBookingRequestsPage() {
         <div className="mb-6 grid gap-4 sm:grid-cols-2">
           <div className="rounded-xl border bg-white p-5">
             <p className="text-sm text-gray-500">Total Requests</p>
+
             <p className="mt-1 text-3xl font-bold text-gray-900">
               {bookings.length}
             </p>
@@ -205,6 +347,7 @@ export default function VendorBookingRequestsPage() {
 
           <div className="rounded-xl border bg-white p-5">
             <p className="text-sm text-gray-500">Pending Requests</p>
+
             <p className="mt-1 text-3xl font-bold text-yellow-600">
               {pendingCount}
             </p>
@@ -217,11 +360,7 @@ export default function VendorBookingRequestsPage() {
           </div>
         )}
 
-        {loading ? (
-          <div className="rounded-xl bg-white p-10 text-center text-gray-600">
-            Loading booking requests...
-          </div>
-        ) : bookings.length === 0 ? (
+        {bookings.length === 0 ? (
           <div className="rounded-xl bg-white p-10 text-center">
             <h2 className="text-xl font-semibold text-gray-800">
               No booking requests yet

@@ -42,6 +42,7 @@ export default function CustomerDashboardPage() {
   const [bookings, setBookings] = useState<Booking[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
+  const [isBlocked, setIsBlocked] = useState(false);
 
   // Fetch Customer Bookings
   useEffect(() => {
@@ -49,8 +50,11 @@ export default function CustomerDashboardPage() {
 
     const fetchBookings = async () => {
       try {
+        setLoading(true);
+        setError("");
+
         const response = await fetch(
-          `${API_URL}/api/bookings/my-bookings`,
+          `${API_URL.replace(/\/$/, "")}/api/bookings/my-bookings`,
           {
             method: "GET",
             credentials: "include",
@@ -59,6 +63,16 @@ export default function CustomerDashboardPage() {
         );
 
         const data = await response.json();
+
+        // Blocked Account Protection
+        if (
+          response.status === 403 &&
+          /blocked/i.test(data.message || "")
+        ) {
+          setIsBlocked(true);
+          setBookings([]);
+          return;
+        }
 
         if (!response.ok || !data.success) {
           throw new Error(
@@ -84,8 +98,8 @@ export default function CustomerDashboardPage() {
       }
     };
 
-    if (session) {
-      fetchBookings();
+    if (!sessionLoading && session?.user?.role === "customer") {
+      void fetchBookings();
     } else if (!sessionLoading) {
       setLoading(false);
     }
@@ -198,6 +212,36 @@ export default function CustomerDashboardPage() {
     );
   }
 
+  // Blocked Account Protection
+  if (isBlocked) {
+    return (
+      <main className="flex min-h-screen items-center justify-center bg-[#fffaf9] px-5 py-10">
+        <div className="w-full max-w-md rounded-2xl border border-red-100 bg-white p-8 text-center shadow-lg">
+          <div className="mx-auto flex h-20 w-20 items-center justify-center rounded-full bg-red-50">
+            <AlertCircle className="h-12 w-12 text-red-500" />
+          </div>
+
+          <h1 className="mt-5 text-2xl font-bold text-gray-800">
+            Account Blocked
+          </h1>
+
+          <p className="mt-3 text-sm leading-7 text-gray-500">
+            Your account has been blocked by the administrator.
+            You cannot access your customer dashboard or booking
+            services. Please contact the administrator for assistance.
+          </p>
+
+          <Link
+            href="/"
+            className="mt-6 inline-block rounded-xl bg-[#a83d61] px-6 py-3 font-semibold text-white transition hover:bg-[#7f1d3f]"
+          >
+            Back to Home
+          </Link>
+        </div>
+      </main>
+    );
+  }
+
   const recentBookings = [...bookings]
     .sort(
       (a, b) =>
@@ -296,7 +340,7 @@ export default function CustomerDashboardPage() {
         <div className="mt-10 grid gap-5 md:grid-cols-2">
           <Link
             href="/browse-services"
-            className="group flex items-center justify-between rounded-2xl bg-white p-6 shadow-sm border border-pink-100 transition hover:shadow-md"
+            className="group flex items-center justify-between rounded-2xl border border-pink-100 bg-white p-6 shadow-sm transition hover:shadow-md"
           >
             <div className="flex items-center gap-4">
               <div className="rounded-xl bg-pink-50 p-4 text-[#a83d61]">
@@ -318,7 +362,7 @@ export default function CustomerDashboardPage() {
 
           <Link
             href="/customer/dashboard/bookings"
-            className="group flex items-center justify-between rounded-2xl bg-white p-6 shadow-sm border border-pink-100 transition hover:shadow-md"
+            className="group flex items-center justify-between rounded-2xl border border-pink-100 bg-white p-6 shadow-sm transition hover:shadow-md"
           >
             <div className="flex items-center gap-4">
               <div className="rounded-xl bg-pink-50 p-4 text-[#a83d61]">

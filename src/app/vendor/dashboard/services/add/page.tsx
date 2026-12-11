@@ -1,10 +1,8 @@
 
 "use client";
 
+import { useEffect, useState, type ChangeEvent, type FormEvent } from "react";
 import Link from "next/link";
-import Image from "next/image";
-import { useMemo, useState } from "react";
-import { useRouter } from "next/navigation";
 import {
   ArrowLeft,
   BriefcaseBusiness,
@@ -15,33 +13,107 @@ import {
   LoaderCircle,
   ImagePlus,
   X,
+  ShieldAlert,
 } from "lucide-react";
+import { useRouter } from "next/navigation";
+import { useSession } from "@/lib/auth-client";
+
+const API_URL =
+  process.env.NEXT_PUBLIC_API_URL || "http://localhost:5000";
+
+const categories = [
+  "Photography & Videography",
+  "Wedding Venues",
+  "Decoration & Florist",
+  "Catering Services",
+  "Makeup & Styling",
+  "Wedding Fashion",
+];
 
 export default function AddServicePage() {
   const router = useRouter();
+  const { data: session, isPending: sessionLoading } = useSession();
+
+  const [accessLoading, setAccessLoading] = useState(true);
+  const [isBlocked, setIsBlocked] = useState(false);
+  const [accessError, setAccessError] = useState("");
 
   const [title, setTitle] = useState("");
   const [category, setCategory] = useState("");
+  const [description, setDescription] = useState("");
   const [price, setPrice] = useState("");
   const [location, setLocation] = useState("");
-  const [description, setDescription] = useState("");
 
   const [imageFile, setImageFile] = useState<File | null>(null);
+  const [imagePreview, setImagePreview] = useState("");
 
   const [loading, setLoading] = useState(false);
-  const [message, setMessage] = useState("");
   const [error, setError] = useState("");
 
-  // Generate image preview without useEffect
-  const preview = useMemo(() => {
-    if (!imageFile) return "";
+  // Check vendor access
+  useEffect(() => {
+    if (
+      sessionLoading ||
+      !session ||
+      session.user.role !== "vendor"
+    ) {
+      return;
+    }
 
-    return URL.createObjectURL(imageFile);
-  }, [imageFile]);
+    let cancelled = false;
 
-  const handleImageChange = (
-    e: React.ChangeEvent<HTMLInputElement>
-  ) => {
+    const checkVendorAccess = async () => {
+      try {
+        const response = await fetch(
+          `${API_URL}/api/services/my-services`,
+          {
+            credentials: "include",
+          }
+        );
+
+        const data = await response.json();
+
+        if (cancelled) return;
+
+        if (
+          response.status === 403 &&
+          /blocked/i.test(data.message || "")
+        ) {
+          setIsBlocked(true);
+        } else if (!response.ok) {
+          setAccessError(
+            data.message || "Unable to verify your account."
+          );
+        }
+      } catch {
+        if (!cancelled) {
+          setAccessError("Unable to connect to the server.");
+        }
+      } finally {
+        if (!cancelled) {
+          setAccessLoading(false);
+        }
+      }
+    };
+
+    checkVendorAccess();
+
+    return () => {
+      cancelled = true;
+    };
+  }, [session, sessionLoading]);
+
+  // Clean up image preview URL
+  useEffect(() => {
+    return () => {
+      if (imagePreview) {
+        URL.revokeObjectURL(imagePreview);
+      }
+    };
+  }, [imagePreview]);
+
+  // Image selection
+  const handleImageChange = (e: ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
 
     if (!file) return;
@@ -65,11 +137,15 @@ export default function AddServicePage() {
     }
 
     setError("");
+
     setImageFile(file);
+    setImagePreview(URL.createObjectURL(file));
   };
 
+  // Remove selected image
   const handleRemoveImage = () => {
     setImageFile(null);
+    setImagePreview("");
     setError("");
 
     const input = document.getElementById(
@@ -81,29 +157,27 @@ export default function AddServicePage() {
     }
   };
 
-  const handleSubmit = async (
-    e: React.FormEvent<HTMLFormElement>
-  ) => {
+  // Submit service
+  const handleSubmit = async (e: FormEvent<HTMLFormElement>) => {
     e.preventDefault();
 
+    if (!session || session.user.role !== "vendor" || isBlocked) {
+      setError("You are not authorized to create a service.");
+      return;
+    }
+
+    if (!imageFile) {
+      setError("Please select a service image.");
+      return;
+    }
+
     setLoading(true);
-    setMessage("");
     setError("");
 
     try {
-      const apiUrl = process.env.NEXT_PUBLIC_API_URL;
+      const baseUrl = API_URL.replace(/\/$/, "");
 
-      if (!apiUrl) {
-        throw new Error("Backend URL is missing from .env.local.");
-      }
-
-      if (!imageFile) {
-        throw new Error("Please select a service image.");
-      }
-
-      const baseUrl = apiUrl.replace(/\/$/, "");
-
-      // Step 1: Upload image to ImgBB through backend
+      // Step 1: Upload image
       const formData = new FormData();
       formData.append("image", imageFile);
 
@@ -118,13 +192,21 @@ export default function AddServicePage() {
 
       const uploadResult = await uploadResponse.json();
 
+      if (
+        uploadResponse.status === 403 &&
+        /blocked/i.test(uploadResult.message || "")
+      ) {
+        setIsBlocked(true);
+        return;
+      }
+
       if (!uploadResponse.ok || !uploadResult.imageUrl) {
         throw new Error(
           uploadResult.message || "Image upload failed."
         );
       }
 
-      // Step 2: Create service with uploaded image URL
+      // Step 2: Create service
       const serviceResponse = await fetch(
         `${baseUrl}/api/services`,
         {
@@ -134,11 +216,11 @@ export default function AddServicePage() {
           },
           credentials: "include",
           body: JSON.stringify({
-            title,
+            title: title.trim(),
             category,
-            description,
+            description: description.trim(),
             price: Number(price),
-            location,
+            location: location.trim(),
             images: [uploadResult.imageUrl],
           }),
         }
@@ -146,15 +228,19 @@ export default function AddServicePage() {
 
       const serviceResult = await serviceResponse.json();
 
+      if (
+        serviceResponse.status === 403 &&
+        /blocked/i.test(serviceResult.message || "")
+      ) {
+        setIsBlocked(true);
+        return;
+      }
+
       if (!serviceResponse.ok) {
         throw new Error(
           serviceResult.message || "Failed to create service."
         );
       }
-
-      setMessage(
-        "Service submitted successfully for admin review!"
-      );
 
       router.push("/vendor/dashboard/services");
       router.refresh();
@@ -170,6 +256,94 @@ export default function AddServicePage() {
       setLoading(false);
     }
   };
+
+  // Session loading
+  if (sessionLoading) {
+    return (
+      <div className="flex min-h-[60vh] items-center justify-center">
+        <LoaderCircle className="h-8 w-8 animate-spin text-rose-500" />
+      </div>
+    );
+  }
+
+  // Role protection
+  if (!session || session.user.role !== "vendor") {
+    return (
+      <div className="flex min-h-[60vh] flex-col items-center justify-center gap-4 px-4 text-center">
+        <ShieldAlert className="h-12 w-12 text-red-500" />
+
+        <h1 className="text-2xl font-bold text-gray-900">
+          Access Denied
+        </h1>
+
+        <p className="text-gray-500">
+          Please sign in with a vendor account.
+        </p>
+
+        <Link
+          href="/sign-in"
+          className="rounded-xl bg-rose-500 px-6 py-3 font-semibold text-white"
+        >
+          Sign In
+        </Link>
+      </div>
+    );
+  }
+
+  // Vendor access verification loading
+  if (accessLoading) {
+    return (
+      <div className="flex min-h-[60vh] items-center justify-center">
+        <LoaderCircle className="h-8 w-8 animate-spin text-rose-500" />
+      </div>
+    );
+  }
+
+  // Blocked account
+  if (isBlocked) {
+    return (
+      <div className="flex min-h-[70vh] items-center justify-center bg-gray-50 px-4 py-12">
+        <div className="w-full max-w-lg rounded-3xl border border-red-100 bg-white p-8 text-center shadow-sm sm:p-10">
+          <div className="mx-auto mb-6 flex h-16 w-16 items-center justify-center rounded-full bg-red-50">
+            <ShieldAlert className="h-9 w-9 text-red-500" />
+          </div>
+
+          <h1 className="text-2xl font-bold text-gray-900">
+            Account Blocked
+          </h1>
+
+          <p className="mt-4 leading-7 text-gray-600">
+            Your account has been blocked by the administrator.
+            You cannot create or manage wedding services.
+            Please contact the administrator for assistance.
+          </p>
+
+          <Link
+            href="/"
+            className="mt-7 inline-flex items-center justify-center rounded-xl bg-rose-500 px-6 py-3 font-semibold text-white transition hover:bg-rose-600"
+          >
+            Back to Home
+          </Link>
+        </div>
+      </div>
+    );
+  }
+
+  // Access verification error
+  if (accessError) {
+    return (
+      <div className="flex min-h-[60vh] flex-col items-center justify-center gap-4 px-4 text-center">
+        <p className="text-red-600">{accessError}</p>
+
+        <Link
+          href="/"
+          className="font-semibold text-rose-600 underline"
+        >
+          Back to Home
+        </Link>
+      </div>
+    );
+  }
 
   return (
     <main className="min-h-screen bg-rose-50/40">
@@ -197,6 +371,7 @@ export default function AddServicePage() {
         </div>
 
         <form onSubmit={handleSubmit} className="space-y-7">
+          {/* Basic Information */}
           <section className="rounded-2xl border border-rose-100 bg-white p-6 shadow-sm sm:p-8">
             <div className="mb-6 flex items-center gap-3 border-b border-gray-100 pb-5">
               <div className="rounded-xl bg-rose-50 p-3 text-rose-500">
@@ -215,7 +390,10 @@ export default function AddServicePage() {
 
             <div className="space-y-5">
               <div>
-                <label htmlFor="title" className="mb-2 block text-sm font-semibold text-gray-700">
+                <label
+                  htmlFor="title"
+                  className="mb-2 block text-sm font-semibold text-gray-700"
+                >
                   Service Title *
                 </label>
 
@@ -233,12 +411,18 @@ export default function AddServicePage() {
               </div>
 
               <div>
-                <label htmlFor="category" className="mb-2 block text-sm font-semibold text-gray-700">
+                <label
+                  htmlFor="category"
+                  className="mb-2 block text-sm font-semibold text-gray-700"
+                >
                   Service Category *
                 </label>
 
                 <div className="relative">
-                  <Tag size={18} className="absolute left-4 top-1/2 -translate-y-1/2 text-gray-400" />
+                  <Tag
+                    size={18}
+                    className="absolute left-4 top-1/2 -translate-y-1/2 text-gray-400"
+                  />
 
                   <select
                     id="category"
@@ -248,23 +432,29 @@ export default function AddServicePage() {
                     className="w-full appearance-none rounded-xl border border-gray-200 bg-white px-4 py-3 pl-11 text-sm outline-none focus:border-rose-400"
                   >
                     <option value="">Select a category</option>
-                    <option value="Photography & Videography">Photography & Videography</option>
-                    <option value="Wedding Venues">Wedding Venues</option>
-                    <option value="Decoration & Florist">Decoration & Florist</option>
-                    <option value="Catering Services">Catering Services</option>
-                    <option value="Makeup & Styling">Makeup & Styling</option>
-                    <option value="Wedding Fashion">Wedding Fashion</option>
+
+                    {categories.map((item) => (
+                      <option key={item} value={item}>
+                        {item}
+                      </option>
+                    ))}
                   </select>
                 </div>
               </div>
 
               <div>
-                <label htmlFor="description" className="mb-2 block text-sm font-semibold text-gray-700">
+                <label
+                  htmlFor="description"
+                  className="mb-2 block text-sm font-semibold text-gray-700"
+                >
                   Service Description *
                 </label>
 
                 <div className="relative">
-                  <FileText size={18} className="absolute left-4 top-4 text-gray-400" />
+                  <FileText
+                    size={18}
+                    className="absolute left-4 top-4 text-gray-400"
+                  />
 
                   <textarea
                     id="description"
@@ -286,6 +476,7 @@ export default function AddServicePage() {
             </div>
           </section>
 
+          {/* Pricing and Location */}
           <section className="rounded-2xl border border-rose-100 bg-white p-6 shadow-sm sm:p-8">
             <h2 className="mb-2 font-bold text-gray-900">
               Pricing & Location
@@ -297,12 +488,18 @@ export default function AddServicePage() {
 
             <div className="grid gap-5 sm:grid-cols-2">
               <div>
-                <label htmlFor="price" className="mb-2 block text-sm font-semibold text-gray-700">
+                <label
+                  htmlFor="price"
+                  className="mb-2 block text-sm font-semibold text-gray-700"
+                >
                   Starting Price (BDT) *
                 </label>
 
                 <div className="relative">
-                  <DollarSign size={18} className="absolute left-4 top-1/2 -translate-y-1/2 text-gray-400" />
+                  <DollarSign
+                    size={18}
+                    className="absolute left-4 top-1/2 -translate-y-1/2 text-gray-400"
+                  />
 
                   <input
                     id="price"
@@ -318,12 +515,18 @@ export default function AddServicePage() {
               </div>
 
               <div>
-                <label htmlFor="location" className="mb-2 block text-sm font-semibold text-gray-700">
+                <label
+                  htmlFor="location"
+                  className="mb-2 block text-sm font-semibold text-gray-700"
+                >
                   Service Location *
                 </label>
 
                 <div className="relative">
-                  <MapPin size={18} className="absolute left-4 top-1/2 -translate-y-1/2 text-gray-400" />
+                  <MapPin
+                    size={18}
+                    className="absolute left-4 top-1/2 -translate-y-1/2 text-gray-400"
+                  />
 
                   <input
                     id="location"
@@ -339,23 +542,22 @@ export default function AddServicePage() {
             </div>
           </section>
 
-          <section className="rounded-2xl border border-rose-100 bg-white p-6 shadow-sm">
+          {/* Service Image */}
+          <section className="rounded-2xl border border-rose-100 bg-white p-6 shadow-sm sm:p-8">
             <h2 className="font-bold text-gray-900">
-              Service Images *
+              Service Image *
             </h2>
 
             <p className="mt-2 text-sm text-gray-500">
               Upload one JPG, PNG, or WEBP image. Maximum size 5 MB.
             </p>
 
-            {preview ? (
+            {imagePreview ? (
               <div className="relative mt-5 max-w-sm overflow-hidden rounded-xl border border-rose-100">
-                <Image
-                  src={preview}
+                {/* Local image preview */}
+                <img
+                  src={imagePreview}
                   alt="Service image preview"
-                  width={500}
-                  height={350}
-                  unoptimized
                   className="h-64 w-full object-cover"
                 />
 
@@ -363,8 +565,8 @@ export default function AddServicePage() {
                   type="button"
                   onClick={handleRemoveImage}
                   disabled={loading}
-                  className="absolute right-3 top-3 rounded-full bg-white p-2 text-gray-700 shadow hover:text-red-500 disabled:opacity-50"
                   aria-label="Remove image"
+                  className="absolute right-3 top-3 rounded-full bg-white p-2 text-gray-700 shadow hover:text-red-500 disabled:opacity-50"
                 >
                   <X size={18} />
                 </button>
@@ -374,7 +576,10 @@ export default function AddServicePage() {
                 htmlFor="serviceImage"
                 className="mt-4 flex cursor-pointer flex-col items-center justify-center rounded-xl border-2 border-dashed border-rose-200 bg-rose-50/40 p-8 text-center transition hover:bg-rose-50"
               >
-                <ImagePlus size={35} className="mb-3 text-rose-400" />
+                <ImagePlus
+                  size={35}
+                  className="mb-3 text-rose-400"
+                />
 
                 <span className="text-sm font-semibold text-gray-700">
                   Click to upload service image
@@ -396,18 +601,16 @@ export default function AddServicePage() {
             />
           </section>
 
-          {message && (
-            <p role="status" className="rounded-xl bg-green-50 p-4 text-sm text-green-700">
-              {message}
-            </p>
-          )}
-
           {error && (
-            <p role="alert" className="rounded-xl bg-red-50 p-4 text-sm text-red-700">
+            <p
+              role="alert"
+              className="rounded-xl bg-red-50 p-4 text-sm text-red-700"
+            >
               {error}
             </p>
           )}
 
+          {/* Form Actions */}
           <div className="flex flex-col-reverse justify-end gap-3 rounded-2xl border border-rose-100 bg-white p-6 sm:flex-row">
             <Link
               href="/vendor/dashboard/services"
@@ -422,10 +625,15 @@ export default function AddServicePage() {
               className="inline-flex items-center justify-center gap-2 rounded-xl bg-rose-500 px-7 py-3 text-sm font-semibold text-white transition hover:bg-rose-600 disabled:cursor-not-allowed disabled:opacity-60"
             >
               {loading && (
-                <LoaderCircle size={18} className="animate-spin" />
+                <LoaderCircle
+                  size={18}
+                  className="animate-spin"
+                />
               )}
 
-              {loading ? "Uploading & Submitting..." : "Submit Service"}
+              {loading
+                ? "Uploading & Submitting..."
+                : "Submit Service"}
             </button>
           </div>
         </form>

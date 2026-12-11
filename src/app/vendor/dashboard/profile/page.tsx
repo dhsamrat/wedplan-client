@@ -1,7 +1,8 @@
 
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
+import Link from "next/link";
 import { useSession, authClient } from "@/lib/auth-client";
 import {
   UserRound,
@@ -11,26 +12,165 @@ import {
   Loader2,
   Heart,
   ArrowLeft,
+  ShieldAlert,
 } from "lucide-react";
-import Link from "next/link";
+
+const API_URL =
+  process.env.NEXT_PUBLIC_API_URL || "http://localhost:5000";
 
 export default function VendorProfilePage() {
   const { data: session, isPending } = useSession();
 
-  const [name, setName] = useState("");
-  const [initialized, setInitialized] = useState(false);
+  const [accessLoading, setAccessLoading] = useState(true);
+  const [isBlocked, setIsBlocked] = useState(false);
+  const [accessError, setAccessError] = useState("");
+
+  useEffect(() => {
+    if (isPending || !session) return;
+    if (session.user.role !== "vendor") return;
+
+    let cancelled = false;
+
+    const verifyAccess = async () => {
+      try {
+        const response = await fetch(
+          `${API_URL.replace(/\/$/, "")}/api/services/my-services`,
+          { credentials: "include" }
+        );
+
+        const data = await response.json();
+
+        if (cancelled) return;
+
+        if (response.status === 403 && /blocked/i.test(data.message || "")) {
+          setIsBlocked(true);
+          return;
+        }
+
+        if (response.status === 401) {
+          setAccessError("Please sign in again to continue.");
+          return;
+        }
+
+        if (!response.ok) {
+          setAccessError(
+            data.message || "Unable to verify your account access."
+          );
+        }
+      } catch {
+        if (!cancelled) {
+          setAccessError("Unable to connect to the server.");
+        }
+      } finally {
+        if (!cancelled) {
+          setAccessLoading(false);
+        }
+      }
+    };
+
+    void verifyAccess();
+
+    return () => {
+      cancelled = true;
+    };
+  }, [session, isPending]);
+
+  if (isPending || accessLoading) {
+    return (
+      <div className="flex min-h-screen items-center justify-center bg-gray-50">
+        <div className="text-center">
+          <Loader2 className="mx-auto animate-spin text-rose-500" size={36} />
+          <p className="mt-3 text-sm text-gray-500">
+            Verifying account access...
+          </p>
+        </div>
+      </div>
+    );
+  }
+
+  if (!session || session.user.role !== "vendor") {
+    return (
+      <div className="flex min-h-screen flex-col items-center justify-center gap-3 bg-gray-50 px-4">
+        <ShieldAlert className="text-rose-500" size={42} />
+        <h2 className="text-xl font-bold text-gray-800">Access Denied</h2>
+        <p className="text-gray-500">
+          Please sign in with a vendor account.
+        </p>
+        <Link
+          href="/sign-in"
+          className="rounded-lg bg-rose-500 px-5 py-2 text-white"
+        >
+          Sign In
+        </Link>
+      </div>
+    );
+  }
+
+  if (isBlocked) {
+    return (
+      <div className="flex min-h-screen items-center justify-center bg-gray-50 px-4">
+        <div className="max-w-md rounded-2xl border border-red-100 bg-white p-8 text-center shadow-sm">
+          <ShieldAlert className="mx-auto text-red-500" size={48} />
+          <h1 className="mt-4 text-2xl font-bold text-gray-900">
+            Account Blocked
+          </h1>
+          <p className="mt-3 text-gray-600">
+            Your account has been blocked. Please contact support for assistance.
+          </p>
+          <Link
+            href="/"
+            className="mt-6 inline-block rounded-xl bg-rose-500 px-6 py-3 font-semibold text-white hover:bg-rose-600"
+          >
+            Back to Home
+          </Link>
+        </div>
+      </div>
+    );
+  }
+
+  if (accessError) {
+    return (
+      <div className="flex min-h-screen items-center justify-center bg-gray-50 px-4">
+        <div className="max-w-md rounded-2xl border bg-white p-8 text-center shadow-sm">
+          <ShieldAlert className="mx-auto text-amber-500" size={42} />
+          <h1 className="mt-4 text-xl font-bold text-gray-900">
+            Access Verification Failed
+          </h1>
+          <p className="mt-2 text-gray-500">{accessError}</p>
+          <button
+            onClick={() => window.location.reload()}
+            className="mt-6 rounded-xl bg-rose-500 px-6 py-3 font-semibold text-white"
+          >
+            Try Again
+          </button>
+        </div>
+      </div>
+    );
+  }
+
+  return (
+    <VendorProfileForm
+      key={session.user.id}
+      initialName={session.user.name || ""}
+      email={session.user.email}
+    />
+  );
+}
+
+function VendorProfileForm({
+  initialName,
+  email,
+}: {
+  initialName: string;
+  email: string;
+}) {
+  const [name, setName] = useState(initialName);
   const [saving, setSaving] = useState(false);
   const [success, setSuccess] = useState("");
   const [error, setError] = useState("");
 
-  if (session?.user && !initialized) {
-    setName(session.user.name || "");
-    setInitialized(true);
-  }
-
   const handleUpdate = async (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault();
-
     setSuccess("");
     setError("");
 
@@ -47,49 +187,18 @@ export default function VendorProfilePage() {
       });
 
       if (result.error) {
-        throw new Error(
-          result.error.message || "Profile update failed."
-        );
+        throw new Error(result.error.message || "Profile update failed.");
       }
 
       setSuccess("Your profile has been updated successfully.");
     } catch (err) {
       setError(
-        err instanceof Error
-          ? err.message
-          : "Something went wrong."
+        err instanceof Error ? err.message : "Something went wrong."
       );
     } finally {
       setSaving(false);
     }
   };
-
-  if (isPending) {
-    return (
-      <div className="flex min-h-[60vh] items-center justify-center">
-        <Loader2 className="h-8 w-8 animate-spin text-rose-500" />
-      </div>
-    );
-  }
-
-  if (!session || session.user.role !== "vendor") {
-    return (
-      <div className="flex min-h-[60vh] flex-col items-center justify-center gap-3">
-        <h2 className="text-xl font-bold text-gray-800">
-          Access Denied
-        </h2>
-        <p className="text-gray-500">
-          Please sign in with a vendor account.
-        </p>
-        <Link
-          href="/sign-in"
-          className="rounded-lg bg-rose-500 px-5 py-2 text-white"
-        >
-          Sign In
-        </Link>
-      </div>
-    );
-  }
 
   return (
     <div className="min-h-screen bg-gray-50 px-4 py-10">
@@ -110,32 +219,22 @@ export default function VendorProfilePage() {
                 WedPlan Vendor Account
               </span>
             </div>
-
             <h1 className="text-2xl font-bold sm:text-3xl">
               Profile Settings
             </h1>
-
             <p className="mt-2 text-sm text-rose-50">
               Manage your personal account information.
             </p>
           </div>
 
-          <form
-            onSubmit={handleUpdate}
-            className="space-y-6 p-6 sm:p-8"
-          >
+          <form onSubmit={handleUpdate} className="space-y-6 p-6 sm:p-8">
             <div className="flex items-center gap-4 rounded-xl bg-rose-50 p-4">
               <div className="flex h-14 w-14 items-center justify-center rounded-full bg-rose-100 text-rose-600">
                 <UserRound size={28} />
               </div>
-
               <div>
-                <h2 className="font-bold text-gray-900">
-                  {session.user.name}
-                </h2>
-                <p className="text-sm text-gray-500">
-                  Vendor Account
-                </p>
+                <h2 className="font-bold text-gray-900">{initialName}</h2>
+                <p className="text-sm text-gray-500">Vendor Account</p>
               </div>
             </div>
 
@@ -152,82 +251,56 @@ export default function VendorProfilePage() {
             )}
 
             <div>
-              <label
-                htmlFor="name"
-                className="mb-2 block text-sm font-semibold text-gray-700"
-              >
+              <label htmlFor="name" className="mb-2 block text-sm font-semibold text-gray-700">
                 Full Name
               </label>
-
               <div className="relative">
-                <UserRound
-                  className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400"
-                  size={19}
-                />
-
+                <UserRound className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400" size={19} />
                 <input
                   id="name"
                   type="text"
                   value={name}
                   onChange={(e) => setName(e.target.value)}
                   placeholder="Enter your full name"
-                  className="w-full rounded-xl border border-gray-200 py-3 pl-11 pr-4 text-gray-800 outline-none transition focus:border-rose-400 focus:ring-2 focus:ring-rose-100"
+                  className="w-full rounded-xl border border-gray-200 py-3 pl-11 pr-4 text-gray-800 outline-none focus:border-rose-400 focus:ring-2 focus:ring-rose-100"
                   required
                 />
               </div>
             </div>
 
             <div>
-              <label
-                htmlFor="email"
-                className="mb-2 block text-sm font-semibold text-gray-700"
-              >
+              <label htmlFor="email" className="mb-2 block text-sm font-semibold text-gray-700">
                 Email Address
               </label>
-
               <div className="relative">
-                <Mail
-                  className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400"
-                  size={19}
-                />
-
+                <Mail className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400" size={19} />
                 <input
                   id="email"
                   type="email"
-                  value={session.user.email}
+                  value={email}
                   readOnly
-                  className="w-full cursor-not-allowed rounded-xl border border-gray-200 bg-gray-50 py-3 pl-11 pr-4 text-gray-500 outline-none"
+                  className="w-full cursor-not-allowed rounded-xl border border-gray-200 bg-gray-50 py-3 pl-11 pr-4 text-gray-500"
                 />
               </div>
-
               <p className="mt-1 text-xs text-gray-400">
                 Email address cannot be changed here.
               </p>
             </div>
 
             <div>
-              <label
-                htmlFor="role"
-                className="mb-2 block text-sm font-semibold text-gray-700"
-              >
+              <label htmlFor="role" className="mb-2 block text-sm font-semibold text-gray-700">
                 Account Role
               </label>
-
               <div className="relative">
-                <ShieldCheck
-                  className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400"
-                  size={19}
-                />
-
+                <ShieldCheck className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400" size={19} />
                 <input
                   id="role"
                   type="text"
                   value="Vendor"
                   readOnly
-                  className="w-full cursor-not-allowed rounded-xl border border-gray-200 bg-gray-50 py-3 pl-11 pr-4 text-gray-500 outline-none"
+                  className="w-full cursor-not-allowed rounded-xl border border-gray-200 bg-gray-50 py-3 pl-11 pr-4 text-gray-500"
                 />
               </div>
-
               <p className="mt-1 text-xs text-gray-400">
                 Account role cannot be changed.
               </p>

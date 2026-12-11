@@ -11,7 +11,6 @@ import {
   AlertCircle,
   CheckCircle2,
   XCircle,
-  RefreshCw,
   ClipboardList,
 } from "lucide-react";
 import { useSession } from "@/lib/auth-client";
@@ -44,6 +43,7 @@ export default function CustomerBookingsPage() {
   const [bookings, setBookings] = useState<Booking[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
+  const [isBlocked, setIsBlocked] = useState(false);
   const [cancellingId, setCancellingId] = useState("");
   const [actionMessage, setActionMessage] = useState("");
 
@@ -53,8 +53,11 @@ export default function CustomerBookingsPage() {
 
     const fetchBookings = async () => {
       try {
+        setLoading(true);
+        setError("");
+
         const response = await fetch(
-          `${API_URL}/api/bookings/my-bookings`,
+          `${API_URL.replace(/\/$/, "")}/api/bookings/my-bookings`,
           {
             method: "GET",
             credentials: "include",
@@ -63,6 +66,17 @@ export default function CustomerBookingsPage() {
         );
 
         const data = await response.json();
+
+        // Blocked Account Protection
+        if (
+          response.status === 403 &&
+          /blocked/i.test(data.message || "")
+        ) {
+          setIsBlocked(true);
+          setBookings([]);
+          setActionMessage("");
+          return;
+        }
 
         if (!response.ok || !data.success) {
           throw new Error(
@@ -89,13 +103,19 @@ export default function CustomerBookingsPage() {
       }
     };
 
-    fetchBookings();
+    if (!sessionLoading && session?.user?.role === "customer") {
+      void fetchBookings();
+    } else if (!sessionLoading) {
+      setLoading(false);
+    }
 
     return () => controller.abort();
-  }, []);
+  }, [session, sessionLoading]);
 
   // Cancel Pending Booking
   const handleCancel = async (bookingId: string) => {
+    if (isBlocked) return;
+
     const confirmed = window.confirm(
       "Are you sure you want to cancel this booking?"
     );
@@ -108,7 +128,7 @@ export default function CustomerBookingsPage() {
       setError("");
 
       const response = await fetch(
-        `${API_URL}/api/bookings/${bookingId}/cancel`,
+        `${API_URL.replace(/\/$/, "")}/api/bookings/${bookingId}/cancel`,
         {
           method: "PATCH",
           credentials: "include",
@@ -116,6 +136,15 @@ export default function CustomerBookingsPage() {
       );
 
       const data = await response.json();
+
+      if (
+        response.status === 403 &&
+        /blocked/i.test(data.message || "")
+      ) {
+        setIsBlocked(true);
+        setBookings([]);
+        return;
+      }
 
       if (!response.ok || !data.success) {
         throw new Error(
@@ -150,13 +179,10 @@ export default function CustomerBookingsPage() {
     switch (status) {
       case "accepted":
         return "bg-green-100 text-green-700";
-
       case "rejected":
         return "bg-red-100 text-red-700";
-
       case "cancelled":
         return "bg-gray-100 text-gray-600";
-
       default:
         return "bg-amber-100 text-amber-700";
     }
@@ -166,13 +192,9 @@ export default function CustomerBookingsPage() {
     switch (status) {
       case "accepted":
         return <CheckCircle2 className="h-4 w-4" />;
-
       case "rejected":
-        return <XCircle className="h-4 w-4" />;
-
       case "cancelled":
         return <XCircle className="h-4 w-4" />;
-
       default:
         return <Clock className="h-4 w-4" />;
     }
@@ -254,6 +276,36 @@ export default function CustomerBookingsPage() {
     );
   }
 
+  // Blocked Account Protection
+  if (isBlocked) {
+    return (
+      <main className="flex min-h-screen items-center justify-center bg-[#fffaf9] px-5 py-10">
+        <div className="w-full max-w-md rounded-2xl border border-red-100 bg-white p-8 text-center shadow-lg">
+          <div className="mx-auto flex h-20 w-20 items-center justify-center rounded-full bg-red-50">
+            <AlertCircle className="h-12 w-12 text-red-500" />
+          </div>
+
+          <h1 className="mt-5 text-2xl font-bold text-gray-800">
+            Account Blocked
+          </h1>
+
+          <p className="mt-3 text-sm leading-7 text-gray-500">
+            Your account has been blocked by the administrator.
+            You cannot access your booking requests or use booking
+            services. Please contact the administrator for assistance.
+          </p>
+
+          <Link
+            href="/"
+            className="mt-6 inline-block rounded-xl bg-[#a83d61] px-6 py-3 font-semibold text-white transition hover:bg-[#7f1d3f]"
+          >
+            Back to Home
+          </Link>
+        </div>
+      </main>
+    );
+  }
+
   const pendingCount = bookings.filter(
     (booking) => booking.status === "pending"
   ).length;
@@ -318,20 +370,16 @@ export default function CustomerBookingsPage() {
               key={item.label}
               className="rounded-2xl border border-pink-100 bg-white p-6 shadow-sm"
             >
-              <p className="text-sm text-gray-500">
-                {item.label}
-              </p>
+              <p className="text-sm text-gray-500">{item.label}</p>
 
-              <h2
-                className={`mt-3 text-3xl font-bold ${item.color}`}
-              >
+              <h2 className={`mt-3 text-3xl font-bold ${item.color}`}>
                 {item.value}
               </h2>
             </div>
           ))}
         </div>
 
-        {/* Messages */}
+        {/* Error */}
         {error && (
           <div className="mt-8 flex items-center gap-3 rounded-xl bg-red-50 p-4 text-sm text-red-700">
             <AlertCircle className="h-5 w-5 shrink-0" />
@@ -339,6 +387,7 @@ export default function CustomerBookingsPage() {
           </div>
         )}
 
+        {/* Success */}
         {actionMessage && (
           <div className="mt-8 flex items-center gap-3 rounded-xl bg-green-50 p-4 text-sm text-green-700">
             <CheckCircle2 className="h-5 w-5 shrink-0" />
@@ -399,9 +448,7 @@ export default function CustomerBookingsPage() {
                     {booking.service?.images?.[0] ? (
                       <div
                         role="img"
-                        aria-label={
-                          booking.service.title || "Booked service"
-                        }
+                        aria-label={booking.service.title || "Booked service"}
                         className="h-full min-h-56 w-full bg-cover bg-center"
                         style={{
                           backgroundImage: `url("${booking.service.images[0].replace(/"/g, "%22")}")`,
@@ -444,12 +491,8 @@ export default function CustomerBookingsPage() {
                     <div className="mt-6 grid gap-4 sm:grid-cols-2">
                       <div className="flex items-start gap-3">
                         <CalendarDays className="mt-1 h-5 w-5 shrink-0 text-[#a83d61]" />
-
                         <div>
-                          <p className="text-xs text-gray-400">
-                            Event Date
-                          </p>
-
+                          <p className="text-xs text-gray-400">Event Date</p>
                           <p className="mt-1 text-sm font-semibold text-gray-700">
                             {formatDate(booking.eventDate)}
                           </p>
@@ -458,12 +501,8 @@ export default function CustomerBookingsPage() {
 
                       <div className="flex items-start gap-3">
                         <MapPin className="mt-1 h-5 w-5 shrink-0 text-[#a83d61]" />
-
                         <div>
-                          <p className="text-xs text-gray-400">
-                            Event Location
-                          </p>
-
+                          <p className="text-xs text-gray-400">Event Location</p>
                           <p className="mt-1 text-sm font-semibold text-gray-700">
                             {booking.eventLocation}
                           </p>
@@ -472,12 +511,8 @@ export default function CustomerBookingsPage() {
 
                       <div className="flex items-start gap-3">
                         <Clock className="mt-1 h-5 w-5 shrink-0 text-[#a83d61]" />
-
                         <div>
-                          <p className="text-xs text-gray-400">
-                            Request Date
-                          </p>
-
+                          <p className="text-xs text-gray-400">Request Date</p>
                           <p className="mt-1 text-sm font-semibold text-gray-700">
                             {formatDate(booking.createdAt)}
                           </p>

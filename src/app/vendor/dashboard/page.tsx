@@ -16,6 +16,7 @@ import {
   XCircle,
   Heart,
   Loader2,
+  ShieldAlert,
 } from "lucide-react";
 
 import { useSession } from "@/lib/auth-client";
@@ -34,12 +35,8 @@ interface Booking {
   _id: string;
   status: string;
   eventDate?: string;
-  service?: {
-    title?: string;
-  };
-  customer?: {
-    name?: string;
-  };
+  service?: { title?: string };
+  customer?: { name?: string };
 }
 
 interface Subscription {
@@ -59,17 +56,22 @@ export default function VendorDashboardPage() {
 
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
+  const [isBlocked, setIsBlocked] = useState(false);
 
   useEffect(() => {
-    if (sessionLoading || !session?.user?.id) return;
+    if (sessionLoading) return;
+
+    if (!session?.user?.id || session.user.role !== "vendor") {
+      setLoading(false);
+      return;
+    }
 
     const fetchDashboardData = async () => {
       try {
-        const [
-          servicesResponse,
-          bookingsResponse,
-          subscriptionResponse,
-        ] = await Promise.all([
+        setLoading(true);
+        setError("");
+
+        const responses = await Promise.all([
           fetch(`${API_URL}/api/services/my-services`, {
             credentials: "include",
           }),
@@ -81,31 +83,39 @@ export default function VendorDashboardPage() {
           }),
         ]);
 
+        const data = await Promise.all(
+          responses.map(async (response) => ({
+            ok: response.ok,
+            status: response.status,
+            body: await response.json(),
+          }))
+        );
+
+        // Blocked account check across all protected APIs
+        const blockedResponse = data.find(
+          (item) =>
+            item.status === 403 &&
+            /blocked/i.test(item.body?.message || "")
+        );
+
+        if (blockedResponse) {
+          setIsBlocked(true);
+          setServices([]);
+          setBookings([]);
+          return;
+        }
+
+        const failedResponse = data.find((item) => !item.ok);
+
+        if (failedResponse) {
+          throw new Error(
+            failedResponse.body?.message ||
+              "Could not load dashboard information."
+          );
+        }
+
         const [servicesData, bookingsData, subscriptionData] =
-          await Promise.all([
-            servicesResponse.json(),
-            bookingsResponse.json(),
-            subscriptionResponse.json(),
-          ]);
-
-        if (!servicesResponse.ok) {
-          throw new Error(
-            servicesData.message || "Could not load services."
-          );
-        }
-
-        if (!bookingsResponse.ok) {
-          throw new Error(
-            bookingsData.message || "Could not load bookings."
-          );
-        }
-
-        if (!subscriptionResponse.ok) {
-          throw new Error(
-            subscriptionData.message ||
-              "Could not load subscription details."
-          );
-        }
+          data.map((item) => item.body);
 
         setServices(
           Array.isArray(servicesData.services)
@@ -139,7 +149,7 @@ export default function VendorDashboardPage() {
     };
 
     fetchDashboardData();
-  }, [sessionLoading, session?.user?.id]);
+  }, [sessionLoading, session?.user?.id, session?.user?.role]);
 
   if (sessionLoading || loading) {
     return (
@@ -151,7 +161,7 @@ export default function VendorDashboardPage() {
 
   if (!session || session.user.role !== "vendor") {
     return (
-      <div className="flex min-h-[60vh] flex-col items-center justify-center gap-3">
+      <div className="flex min-h-[60vh] flex-col items-center justify-center gap-3 px-4 text-center">
         <h2 className="text-xl font-bold text-gray-800">
           Access Denied
         </h2>
@@ -168,8 +178,38 @@ export default function VendorDashboardPage() {
     );
   }
 
-  const isPremium = subscription.plan === "premium";
+  // Do not render dashboard content for blocked vendors
+  if (isBlocked) {
+    return (
+      <div className="flex min-h-[70vh] items-center justify-center bg-gray-50 px-4 py-12">
+        <div className="w-full max-w-lg rounded-3xl border border-red-100 bg-white p-8 text-center shadow-sm sm:p-10">
+          <div className="mx-auto mb-6 flex h-16 w-16 items-center justify-center rounded-full bg-red-50">
+            <ShieldAlert className="h-9 w-9 text-red-500" />
+          </div>
 
+          <h1 className="text-2xl font-bold text-gray-900">
+            Account Blocked
+          </h1>
+
+          <p className="mt-4 leading-7 text-gray-600">
+            Your account has been blocked by the administrator.
+            You cannot access your vendor dashboard or manage
+            wedding services. Please contact the administrator
+            for assistance.
+          </p>
+
+          <Link
+            href="/"
+            className="mt-7 inline-flex items-center justify-center rounded-xl bg-rose-500 px-6 py-3 font-semibold text-white transition hover:bg-rose-600"
+          >
+            Back to Home
+          </Link>
+        </div>
+      </div>
+    );
+  }
+
+  const isPremium = subscription.plan === "premium";
   const totalServices = services.length;
 
   const activeServices = services.filter(
@@ -236,7 +276,6 @@ export default function VendorDashboardPage() {
   return (
     <div className="min-h-screen bg-gray-50">
       <div className="mx-auto max-w-7xl px-4 py-8 sm:px-6 lg:px-8">
-        {/* Header */}
         <div className="mb-8 flex flex-col justify-between gap-4 sm:flex-row sm:items-center">
           <div>
             <p className="mb-2 flex items-center gap-2 text-sm font-medium text-rose-500">
@@ -272,14 +311,12 @@ export default function VendorDashboardPage() {
           )}
         </div>
 
-        {/* Error */}
         {error && (
           <div className="mb-6 rounded-xl border border-red-200 bg-red-50 p-4 text-sm text-red-600">
             {error}
           </div>
         )}
 
-        {/* Statistics */}
         <div className="mb-8 grid gap-5 sm:grid-cols-2 xl:grid-cols-4">
           {stats.map((stat) => {
             const Icon = stat.icon;
@@ -312,9 +349,7 @@ export default function VendorDashboardPage() {
           })}
         </div>
 
-        {/* Main Content */}
         <div className="grid gap-6 lg:grid-cols-3">
-          {/* Quick Actions */}
           <div className="rounded-2xl border border-gray-100 bg-white p-6 shadow-sm lg:col-span-2">
             <h2 className="mb-5 text-lg font-bold text-gray-900">
               Quick Actions
@@ -373,7 +408,6 @@ export default function VendorDashboardPage() {
             </div>
           </div>
 
-          {/* Booking Summary */}
           <div className="rounded-2xl border border-gray-100 bg-white p-6 shadow-sm">
             <h2 className="mb-5 text-lg font-bold text-gray-900">
               Booking Summary
@@ -420,7 +454,6 @@ export default function VendorDashboardPage() {
           </div>
         </div>
 
-        {/* Recent Bookings */}
         <div className="mt-6 rounded-2xl border border-gray-100 bg-white p-6 shadow-sm">
           <div className="mb-5 flex flex-col justify-between gap-3 sm:flex-row sm:items-center">
             <h2 className="text-lg font-bold text-gray-900">
@@ -476,7 +509,6 @@ export default function VendorDashboardPage() {
           )}
         </div>
 
-        {/* Subscription Plan */}
         <div className="mt-6 flex flex-col justify-between gap-4 rounded-2xl border border-rose-100 bg-gradient-to-r from-rose-50 to-pink-50 p-6 sm:flex-row sm:items-center">
           <div>
             <div className="mb-2 flex items-center gap-2">
@@ -542,7 +574,6 @@ export default function VendorDashboardPage() {
           </Link>
         </div>
 
-        {/* Navigation */}
         <div className="mt-6 flex flex-wrap gap-3 text-sm">
           <Link
             href="/vendor/dashboard"
