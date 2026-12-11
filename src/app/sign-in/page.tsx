@@ -11,6 +11,7 @@ import {
   Eye,
   EyeOff,
   ArrowRight,
+  Loader2,
 } from "lucide-react";
 import { authClient } from "@/lib/auth-client";
 
@@ -21,6 +22,7 @@ export default function SignInPage() {
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [loading, setLoading] = useState(false);
+  const [googleLoading, setGoogleLoading] = useState(false);
   const [error, setError] = useState("");
 
   const handleSignIn = async (e: React.FormEvent<HTMLFormElement>) => {
@@ -51,6 +53,31 @@ export default function SignInPage() {
       );
     } finally {
       setLoading(false);
+    }
+  };
+
+  const handleGoogleSignIn = async () => {
+    setGoogleLoading(true);
+    setError("");
+
+    try {
+      const result = await authClient.signIn.social({
+        provider: "google",
+        callbackURL: "http://localhost:3000/",
+      });
+
+      if (result.error) {
+        setError(result.error.message || "Google sign in failed.");
+        setGoogleLoading(false);
+      }
+    } catch (err) {
+      console.error("Google sign in error:", err);
+      setError(
+        err instanceof Error
+          ? err.message
+          : "Unable to sign in with Google."
+      );
+      setGoogleLoading(false);
     }
   };
 
@@ -111,7 +138,6 @@ export default function SignInPage() {
 
                 <div className="relative">
                   <Mail className="absolute left-4 top-1/2 -translate-y-1/2 text-gray-400" size={19} />
-
                   <input
                     id="email"
                     type="email"
@@ -169,13 +195,33 @@ export default function SignInPage() {
 
               <button
                 type="submit"
-                disabled={loading}
+                disabled={loading || googleLoading}
                 className="flex w-full items-center justify-center gap-2 rounded-xl bg-rose-600 py-3.5 font-semibold text-white transition hover:bg-rose-700 disabled:cursor-not-allowed disabled:opacity-60"
               >
                 {loading ? "Signing In..." : "Sign In"}
                 {!loading && <ArrowRight size={19} />}
               </button>
             </form>
+
+            <div className="my-6 flex items-center gap-4">
+              <div className="h-px flex-1 bg-gray-200" />
+              <span className="text-sm text-gray-400">OR</span>
+              <div className="h-px flex-1 bg-gray-200" />
+            </div>
+
+            <button
+              type="button"
+              onClick={handleGoogleSignIn}
+              disabled={googleLoading || loading}
+              className="flex w-full items-center justify-center gap-3 rounded-xl border border-gray-200 bg-white py-3.5 font-semibold text-gray-700 transition hover:bg-gray-50 disabled:cursor-not-allowed disabled:opacity-60"
+            >
+              {googleLoading ? (
+                <Loader2 className="animate-spin" size={20} />
+              ) : (
+                <span className="text-xl font-bold text-blue-600">G</span>
+              )}
+              {googleLoading ? "Connecting to Google..." : "Continue with Google"}
+            </button>
 
             <p className="mt-8 text-center text-sm text-gray-500">
               Don&apos;t have an account?{" "}
