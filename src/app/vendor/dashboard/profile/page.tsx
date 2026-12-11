@@ -3,6 +3,7 @@
 
 import { useEffect, useState } from "react";
 import Link from "next/link";
+import Image from "next/image";
 import { useSession, authClient } from "@/lib/auth-client";
 import {
   UserRound,
@@ -13,6 +14,7 @@ import {
   Heart,
   ArrowLeft,
   ShieldAlert,
+  Camera,
 } from "lucide-react";
 
 const API_URL =
@@ -42,7 +44,10 @@ export default function VendorProfilePage() {
 
         if (cancelled) return;
 
-        if (response.status === 403 && /blocked/i.test(data.message || "")) {
+        if (
+          response.status === 403 &&
+          /blocked/i.test(data.message || "")
+        ) {
           setIsBlocked(true);
           return;
         }
@@ -79,7 +84,10 @@ export default function VendorProfilePage() {
     return (
       <div className="flex min-h-screen items-center justify-center bg-gray-50">
         <div className="text-center">
-          <Loader2 className="mx-auto animate-spin text-rose-500" size={36} />
+          <Loader2
+            className="mx-auto animate-spin text-rose-500"
+            size={36}
+          />
           <p className="mt-3 text-sm text-gray-500">
             Verifying account access...
           </p>
@@ -92,7 +100,9 @@ export default function VendorProfilePage() {
     return (
       <div className="flex min-h-screen flex-col items-center justify-center gap-3 bg-gray-50 px-4">
         <ShieldAlert className="text-rose-500" size={42} />
-        <h2 className="text-xl font-bold text-gray-800">Access Denied</h2>
+        <h2 className="text-xl font-bold text-gray-800">
+          Access Denied
+        </h2>
         <p className="text-gray-500">
           Please sign in with a vendor account.
         </p>
@@ -152,6 +162,7 @@ export default function VendorProfilePage() {
     <VendorProfileForm
       key={session.user.id}
       initialName={session.user.name || ""}
+      initialImage={session.user.image || ""}
       email={session.user.email}
     />
   );
@@ -159,18 +170,64 @@ export default function VendorProfilePage() {
 
 function VendorProfileForm({
   initialName,
+  initialImage,
   email,
 }: {
   initialName: string;
+  initialImage: string;
   email: string;
 }) {
   const [name, setName] = useState(initialName);
+  const [image, setImage] = useState(initialImage);
+  const [selectedFile, setSelectedFile] = useState<File | null>(null);
+  const [preview, setPreview] = useState(initialImage);
+
   const [saving, setSaving] = useState(false);
   const [success, setSuccess] = useState("");
   const [error, setError] = useState("");
 
-  const handleUpdate = async (e: React.FormEvent<HTMLFormElement>) => {
+  useEffect(() => {
+    if (!selectedFile) {
+      setPreview(image);
+      return;
+    }
+
+    const objectUrl = URL.createObjectURL(selectedFile);
+    setPreview(objectUrl);
+
+    return () => URL.revokeObjectURL(objectUrl);
+  }, [selectedFile, image]);
+
+  const handleImageChange = (
+    e: React.ChangeEvent<HTMLInputElement>
+  ) => {
+    const file = e.target.files?.[0];
+
+    if (!file) return;
+
+    setSuccess("");
+    setError("");
+
+    if (!file.type.startsWith("image/")) {
+      setError("Please select a valid image.");
+      e.target.value = "";
+      return;
+    }
+
+    if (file.size > 5 * 1024 * 1024) {
+      setError("Image size must be less than 5MB.");
+      e.target.value = "";
+      return;
+    }
+
+    setSelectedFile(file);
+  };
+
+  const handleUpdate = async (
+    e: React.FormEvent<HTMLFormElement>
+  ) => {
     e.preventDefault();
+
     setSuccess("");
     setError("");
 
@@ -182,18 +239,51 @@ function VendorProfileForm({
     try {
       setSaving(true);
 
+      let imageUrl = image;
+
+      if (selectedFile) {
+        const formData = new FormData();
+        formData.append("image", selectedFile);
+
+        const uploadResponse = await fetch(
+          `${API_URL.replace(/\/$/, "")}/api/uploads/image`,
+          {
+            method: "POST",
+            credentials: "include",
+            body: formData,
+          }
+        );
+
+        const uploadData = await uploadResponse.json();
+
+        if (!uploadResponse.ok || !uploadData.success || !uploadData.imageUrl) {
+          throw new Error(
+            uploadData.message || "Image upload failed."
+          );
+        }
+
+        imageUrl = uploadData.imageUrl;
+      }
+
       const result = await authClient.updateUser({
         name: name.trim(),
+        image: imageUrl,
       });
 
       if (result.error) {
-        throw new Error(result.error.message || "Profile update failed.");
+        throw new Error(
+          result.error.message || "Profile update failed."
+        );
       }
 
+      setImage(imageUrl);
+      setSelectedFile(null);
       setSuccess("Your profile has been updated successfully.");
     } catch (err) {
       setError(
-        err instanceof Error ? err.message : "Something went wrong."
+        err instanceof Error
+          ? err.message
+          : "Something went wrong."
       );
     } finally {
       setSaving(false);
@@ -219,22 +309,65 @@ function VendorProfileForm({
                 WedPlan Vendor Account
               </span>
             </div>
+
             <h1 className="text-2xl font-bold sm:text-3xl">
               Profile Settings
             </h1>
+
             <p className="mt-2 text-sm text-rose-50">
               Manage your personal account information.
             </p>
           </div>
 
-          <form onSubmit={handleUpdate} className="space-y-6 p-6 sm:p-8">
-            <div className="flex items-center gap-4 rounded-xl bg-rose-50 p-4">
-              <div className="flex h-14 w-14 items-center justify-center rounded-full bg-rose-100 text-rose-600">
-                <UserRound size={28} />
+          <form
+            onSubmit={handleUpdate}
+            className="space-y-6 p-6 sm:p-8"
+          >
+            {/* Profile Image */}
+            <div className="flex flex-col items-center gap-4 rounded-xl bg-rose-50 p-6 sm:flex-row">
+              <div className="relative h-24 w-24 shrink-0">
+                {preview ? (
+                  <Image
+                    src={preview}
+                    alt="Vendor profile"
+                    fill
+                    unoptimized
+                    className="rounded-full border-4 border-white object-cover shadow-sm"
+                  />
+                ) : (
+                  <div className="flex h-full w-full items-center justify-center rounded-full bg-rose-100 text-rose-600">
+                    <UserRound size={42} />
+                  </div>
+                )}
               </div>
-              <div>
-                <h2 className="font-bold text-gray-900">{initialName}</h2>
-                <p className="text-sm text-gray-500">Vendor Account</p>
+
+              <div className="text-center sm:text-left">
+                <h2 className="font-bold text-gray-900">
+                  {name || "Vendor"}
+                </h2>
+                <p className="text-sm text-gray-500">
+                  Vendor Account
+                </p>
+
+                <label
+                  htmlFor="profileImage"
+                  className="mt-3 inline-flex cursor-pointer items-center gap-2 rounded-lg border border-rose-200 bg-white px-4 py-2 text-sm font-semibold text-rose-600 transition hover:bg-rose-100"
+                >
+                  <Camera size={17} />
+                  Change Photo
+                </label>
+
+                <input
+                  id="profileImage"
+                  type="file"
+                  accept="image/png,image/jpeg,image/webp"
+                  onChange={handleImageChange}
+                  className="hidden"
+                />
+
+                <p className="mt-2 text-xs text-gray-400">
+                  JPG, PNG or WEBP. Maximum 5MB.
+                </p>
               </div>
             </div>
 
@@ -250,12 +383,21 @@ function VendorProfileForm({
               </div>
             )}
 
+            {/* Full Name */}
             <div>
-              <label htmlFor="name" className="mb-2 block text-sm font-semibold text-gray-700">
+              <label
+                htmlFor="name"
+                className="mb-2 block text-sm font-semibold text-gray-700"
+              >
                 Full Name
               </label>
+
               <div className="relative">
-                <UserRound className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400" size={19} />
+                <UserRound
+                  className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400"
+                  size={19}
+                />
+
                 <input
                   id="name"
                   type="text"
@@ -268,12 +410,21 @@ function VendorProfileForm({
               </div>
             </div>
 
+            {/* Email */}
             <div>
-              <label htmlFor="email" className="mb-2 block text-sm font-semibold text-gray-700">
+              <label
+                htmlFor="email"
+                className="mb-2 block text-sm font-semibold text-gray-700"
+              >
                 Email Address
               </label>
+
               <div className="relative">
-                <Mail className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400" size={19} />
+                <Mail
+                  className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400"
+                  size={19}
+                />
+
                 <input
                   id="email"
                   type="email"
@@ -282,17 +433,27 @@ function VendorProfileForm({
                   className="w-full cursor-not-allowed rounded-xl border border-gray-200 bg-gray-50 py-3 pl-11 pr-4 text-gray-500"
                 />
               </div>
+
               <p className="mt-1 text-xs text-gray-400">
                 Email address cannot be changed here.
               </p>
             </div>
 
+            {/* Role */}
             <div>
-              <label htmlFor="role" className="mb-2 block text-sm font-semibold text-gray-700">
+              <label
+                htmlFor="role"
+                className="mb-2 block text-sm font-semibold text-gray-700"
+              >
                 Account Role
               </label>
+
               <div className="relative">
-                <ShieldCheck className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400" size={19} />
+                <ShieldCheck
+                  className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400"
+                  size={19}
+                />
+
                 <input
                   id="role"
                   type="text"
@@ -301,6 +462,7 @@ function VendorProfileForm({
                   className="w-full cursor-not-allowed rounded-xl border border-gray-200 bg-gray-50 py-3 pl-11 pr-4 text-gray-500"
                 />
               </div>
+
               <p className="mt-1 text-xs text-gray-400">
                 Account role cannot be changed.
               </p>
