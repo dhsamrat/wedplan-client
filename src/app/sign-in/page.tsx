@@ -63,7 +63,7 @@ export default function SignInPage() {
     try {
       const result = await authClient.signIn.social({
         provider: "google",
-        callbackURL: "http://localhost:3000/",
+        callbackURL: "https://wedplan-client-gules.vercel.app/",
       });
 
       if (result.error) {
