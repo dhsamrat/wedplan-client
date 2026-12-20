@@ -1,7 +1,7 @@
 
 "use client";
 
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import Image from "next/image";
 
@@ -45,7 +45,7 @@ export default function MyServicesPage() {
     location: "",
   });
 
-  const fetchServices = async () => {
+  const fetchServices = useCallback(async () => {
     try {
       if (!apiUrl) {
         throw new Error("Backend URL is missing.");
@@ -63,6 +63,7 @@ export default function MyServicesPage() {
       }
 
       setServices(data.services || []);
+      setError("");
     } catch (err) {
       setError(
         err instanceof Error ? err.message : "Something went wrong."
@@ -70,11 +71,22 @@ export default function MyServicesPage() {
     } finally {
       setLoading(false);
     }
-  };
+  }, [apiUrl]);
 
   useEffect(() => {
-    fetchServices();
-  }, []);
+    let cancelled = false;
+
+    const loadServices = async () => {
+      await fetchServices();
+      if (cancelled) return;
+    };
+
+    void loadServices();
+
+    return () => {
+      cancelled = true;
+    };
+  }, [fetchServices]);
 
   const startEditing = (service: Service) => {
     setEditingId(service._id);
@@ -119,7 +131,9 @@ export default function MyServicesPage() {
         throw new Error(data.message || "Failed to update service.");
       }
 
-      setMessage("Service updated successfully. It may need admin approval again.");
+      setMessage(
+        "Service updated successfully. It may need admin approval again."
+      );
       setEditingId(null);
       await fetchServices();
     } catch (err) {
@@ -364,6 +378,7 @@ export default function MyServicesPage() {
                       <div className="mt-3 flex gap-2">
                         <button
                           onClick={() => handleDelete(service._id)}
+                          disabled={deletingId === service._id && saving}
                           className="rounded-lg bg-red-600 px-4 py-2 text-sm text-white hover:bg-red-700"
                         >
                           Confirm Delete
